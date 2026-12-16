@@ -1,7 +1,11 @@
 package dev.xt.real;
 
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.graphics.Rect;
 import android.os.Looper;
+import android.view.View;
+import android.view.WindowManager;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
@@ -29,10 +33,13 @@ public class ServiceFlowTest {
     public static class RecordingEngine extends Engine {
         final List<String> requests = new ArrayList<>();
         Job mostRecent;
+        String output = "test output";
+        boolean success = true;
         @Override Job translate(String text, Settings settings, Listener listener) {
             requests.add(text);
             mostRecent = new Job(listener);
-            mostRecent.publish("test output", true);
+            mostRecent.hasTranslation = success;
+            mostRecent.publish(output, true);
             return mostRecent;
         }
     }
@@ -85,18 +92,21 @@ public class ServiceFlowTest {
         return root;
     }
 
-    @Test public void newAppRebuildsBaselineEvenWithSameWindowId() throws Exception {
+    @Test public void switchingAppsNeverTranslatesContentAndCancelsPendingPick() throws Exception {
         ServiceController<ChatService> controller = Robolectric.buildService(ChatService.class).create();
         ChatService service = controller.get();
         RecordingEngine engine = (RecordingEngine)service.getApplication();
         try {
             assertTrue(ModelFile.file(service).createNewFile());
             new Settings(service).prefs.edit().putStringSet(Settings.APPS, Set.of("example.chat", "another.chat"))
+                    .putInt(Settings.MODE, Settings.Mode.MANUAL.id)
                     .putBoolean(Settings.ON, true).commit();
             service.onServiceConnected();
             service.root = chat("history");
             event(service, "example.chat");
             idle(800);
+            service.onStartPicking();
+            service.onPick(52, 440);
             service.root = window("another.chat", "history", "not new");
             event(service, "another.chat");
             idle(800);
@@ -104,7 +114,7 @@ public class ServiceFlowTest {
             service.root = window("another.chat", "history", "not new", "second app");
             event(service, "another.chat");
             idle(800);
-            assertEquals(Arrays.asList("second app"), engine.requests);
+            assertTrue(engine.requests.isEmpty());
             service.root = window("unselected", "second app", "do not read");
             event(service, "unselected");
             idle(800);
@@ -114,7 +124,11 @@ public class ServiceFlowTest {
             service.root = chat("history", "first app");
             event(service, "example.chat");
             idle(800);
-            assertEquals(Arrays.asList("second app", "first app"), engine.requests);
+            assertTrue(engine.requests.isEmpty());
+            service.onStartPicking();
+            service.onPick(52, 530);
+            idle(160);
+            assertEquals(List.of("first app"), engine.requests);
         } finally {
             ModelFile.file(service).delete();
             controller.destroy();
@@ -128,7 +142,7 @@ public class ServiceFlowTest {
         try {
             assertTrue(ModelFile.file(service).createNewFile());
             new Settings(service).prefs.edit().putString(Settings.APP, "example.chat")
-                    .putInt(Settings.MODE, Settings.SELECTED).putBoolean(Settings.ON, true).commit();
+                    .putInt(Settings.MODE, Settings.Mode.SELECTED.id).putBoolean(Settings.ON, true).commit();
             service.onServiceConnected();
             AccessibilityNodeInfo root = chat();
             root.setVisibleToUser(true);
@@ -170,6 +184,156 @@ public class ServiceFlowTest {
         idle(15);
     }
 
+    @Test public void emptyWindowRetriesOnlyWithinTheOriginalSession() throws Exception {
+        ServiceController<ChatService> controller = Robolectric.buildService(ChatService.class).create();
+        ChatService service = controller.get();
+        RecordingEngine engine = (RecordingEngine)service.getApplication();
+        try {
+            assertTrue(ModelFile.file(service).createNewFile());
+            Settings s = new Settings(service);
+            s.prefs.edit().putString(Settings.APP, "example.chat").putInt(Settings.MODE, Settings.Mode.SELECTED.id)
+                    .putBoolean(Settings.ON, true).commit();
+            service.onServiceConnected();
+            service.root = chat();
+            service.root.setBoundsInScreen(new Rect());
+            event(service, "example.chat");
+            idle(800);
+            service.onStartPicking();
+            idle(50);
+            assertTrue(engine.requests.isEmpty());
+            service.root = chat();
+            service.root.setVisibleToUser(true);
+            service.root.setText("fresh selection");
+            service.root.setTextSelection(0, 5);
+            idle(160);
+            assertEquals(List.of("fresh"), engine.requests);
+
+            service.root.setBoundsInScreen(new Rect());
+            service.onStartPicking();
+            idle(45);
+            s.prefs.edit().putBoolean(Settings.ON, false).commit();
+            service.root.setBoundsInScreen(new Rect(0, 0, 600, 1200));
+            idle(200);
+            assertEquals(List.of("fresh"), engine.requests);
+        } finally {
+            ModelFile.file(service).delete();
+            controller.destroy();
+        }
+    }
+
+    private static View findText(View root, String label) {
+        ArrayList<View> matches = new ArrayList<>();
+        root.findViewsWithText(matches, label, View.FIND_VIEWS_WITH_TEXT);
+        return matches.stream().filter(v -> v.getVisibility() == View.VISIBLE).findFirst().orElse(null);
+    }
+
+    @Test public void combinedModeChoosesOneActionAndReleasesPicker() throws Exception {
+        ServiceController<ChatService> controller = Robolectric.buildService(ChatService.class).create();
+        ChatService service = controller.get();
+        RecordingEngine engine = (RecordingEngine) service.getApplication();
+        try {
+            assertTrue(ModelFile.file(service).createNewFile());
+            Settings s = new Settings(service);
+            s.prefs.edit().putString(Settings.APP, "example.chat").putInt(Settings.MODE, Settings.Mode.COMBINED.id)
+                    .putBoolean(Settings.ON, true).commit();
+            service.onServiceConnected();
+            service.root = chat("pointed message", "another");
+            event(service, "example.chat");
+            idle(800);
+            ClipboardManager clipboard = service.getSystemService(ClipboardManager.class);
+            clipboard.setPrimaryClip(ClipData.newPlainText("", "old clipboard"));
+            touch(service, AccessibilityEvent.TYPE_VIEW_LONG_CLICKED, service.root.getChild(0), 1000);
+            org.robolectric.shadows.ShadowWindowManagerImpl manager =
+                    org.robolectric.shadow.api.Shadow.extract(service.getSystemService(WindowManager.class));
+            View button = manager.getViews().stream().filter(v -> v instanceof android.widget.ImageButton)
+                    .findFirst().orElseThrow();
+            button.performClick();
+            idle(30);
+            assertTrue(engine.requests.isEmpty());
+            View picker = manager.getViews().stream().filter(v -> v instanceof android.widget.FrameLayout)
+                    .findFirst().orElseThrow();
+            picker.dispatchTouchEvent(android.view.MotionEvent.obtain(0, 10, 0, 52, 440, 0));
+            picker.dispatchTouchEvent(android.view.MotionEvent.obtain(0, 70, 1, 52, 440, 0));
+            idle(160);
+            assertEquals(List.of("pointed message"), engine.requests);
+            assertFalse(manager.getViews().contains(picker));
+
+            button.performClick();
+            idle(30);
+            assertTrue(manager.getViews().contains(picker));
+            View panel = manager.getViews().stream().filter(v -> findText(v, "粘贴") != null)
+                    .findFirst().orElseThrow();
+            clipboard.setPrimaryClip(ClipData.newPlainText("", "explicit paste"));
+            assertTrue(findText(panel, "粘贴").performClick());
+            assertFalse(manager.getViews().contains(picker));
+            panel.dispatchWindowFocusChanged(true);
+            idle(350);
+            assertEquals(List.of("pointed message", "explicit paste"), engine.requests);
+            assertNotNull(findText(panel, "test output"));
+            assertTrue(manager.getViews().contains(panel));
+            assertNull(shadowOf(engine).getNextStartedActivity());
+            button.performClick();
+            findText(panel, "×").performClick();
+            assertFalse(manager.getViews().contains(picker));
+            button.performClick();
+            idle(10100);
+            assertFalse(manager.getViews().contains(picker));
+            assertFalse(manager.getViews().contains(panel));
+            assertEquals(View.VISIBLE, button.getVisibility());
+            assertEquals(2, engine.requests.size());
+        } finally {
+            ModelFile.file(service).delete();
+            controller.destroy();
+        }
+    }
+
+    @Test public void pasteReusesPanelReadsOnceAndReturnsFocusWithoutOpeningActivity() throws Exception {
+        ServiceController<ChatService> controller = Robolectric.buildService(ChatService.class).create();
+        ChatService service = controller.get();
+        RecordingEngine engine = (RecordingEngine)service.getApplication();
+        try {
+            assertTrue(ModelFile.file(service).createNewFile());
+            new Settings(service).prefs.edit().putString(Settings.APP, "example.chat")
+                    .putInt(Settings.MODE, Settings.Mode.SELECTED.id).putBoolean(Settings.ON, true).commit();
+            service.onServiceConnected();
+            service.root = chat();
+            service.root.setBoundsInScreen(new Rect());
+            event(service, "example.chat");
+            idle(800);
+            service.onStartPicking();
+            idle(200);
+            org.robolectric.shadows.ShadowWindowManagerImpl manager =
+                    org.robolectric.shadow.api.Shadow.extract(service.getSystemService(WindowManager.class));
+            View panel = manager.getViews().stream().filter(v -> findText(v, "粘贴") != null)
+                    .findFirst().orElseThrow();
+            AtomicInteger detaches = new AtomicInteger();
+            panel.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+                @Override public void onViewAttachedToWindow(View v) {}
+                @Override public void onViewDetachedFromWindow(View v) { detaches.incrementAndGet(); }
+            });
+            ClipboardManager clipboard = service.getSystemService(ClipboardManager.class);
+            clipboard.setPrimaryClip(ClipData.newPlainText("", "  copied text  "));
+            assertTrue(engine.requests.isEmpty());
+            assertTrue(findText(panel, "粘贴").performClick());
+            panel.dispatchWindowFocusChanged(true);
+            clipboard.setPrimaryClip(ClipData.newPlainText("", "unrelated"));
+            panel.dispatchWindowFocusChanged(false);
+            panel.dispatchWindowFocusChanged(true);
+            idle(350);
+            assertEquals(List.of("copied text"), engine.requests);
+            assertNotNull(findText(panel, "test output"));
+            assertNull(findText(panel, "请先复制"));
+            assertTrue(manager.getViews().contains(panel));
+            assertEquals(0, detaches.get());
+            assertNull(shadowOf(engine).getNextStartedActivity());
+            WindowManager.LayoutParams params = (WindowManager.LayoutParams) panel.getLayoutParams();
+            assertNotEquals(0, params.flags & WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE);
+        } finally {
+            ModelFile.file(service).delete();
+            controller.destroy();
+        }
+    }
+
     @Test public void longPressAndTripleTapWorkOnOldRightSideMessages() throws Exception {
         ServiceController<ChatService> controller = Robolectric.buildService(ChatService.class).create();
         ChatService service = controller.get();
@@ -178,6 +342,7 @@ public class ServiceFlowTest {
             assertTrue(ModelFile.file(service).createNewFile());
             Settings settings = new Settings(service);
             settings.prefs.edit().putString(Settings.APP, "example.chat")
+                    .putInt(Settings.MODE, Settings.Mode.MANUAL.id)
                     .putBoolean(Settings.ON, true).commit();
             service.onServiceConnected();
             service.root = chat("old", ">右侧消息");
@@ -198,7 +363,7 @@ public class ServiceFlowTest {
             assertEquals(1, engine.requests.size());
             touch(service, AccessibilityEvent.TYPE_VIEW_CLICKED, target, 2360);
             assertEquals(Arrays.asList(">右侧消息", ">右侧消息"), engine.requests);
-            settings.prefs.edit().putInt(Settings.MODE, Settings.AUTO).commit();
+            settings.prefs.edit().putInt(Settings.MODE, Settings.Mode.SELECTED.id).commit();
             touch(service, AccessibilityEvent.TYPE_VIEW_LONG_CLICKED, target, 3300);
             assertEquals(2, engine.requests.size());
         } finally {
@@ -215,7 +380,7 @@ public class ServiceFlowTest {
             assertTrue(ModelFile.file(service).createNewFile());
             Settings settings = new Settings(service);
             settings.prefs.edit().putString(Settings.APP, "example.chat")
-                    .putBoolean(Settings.ON, true).putInt(Settings.MODE, Settings.MANUAL).commit();
+                    .putBoolean(Settings.ON, true).putInt(Settings.MODE, Settings.Mode.MANUAL.id).commit();
             service.onServiceConnected();
             service.root = chat("old");
             event(service, "example.chat");
@@ -249,7 +414,7 @@ public class ServiceFlowTest {
         }
     }
 
-    @Test public void onlyNewIncomingMessagesReachTheEngineAndPauseIsImmediate() throws Exception {
+    @Test public void newMessagesNeverTriggerTranslationEvenWithOldPreferences() throws Exception {
         ServiceController<ChatService> controller = Robolectric.buildService(ChatService.class).create();
         ChatService service = controller.get();
         RecordingEngine engine = (RecordingEngine)service.getApplication();
@@ -265,18 +430,28 @@ public class ServiceFlowTest {
             assertEquals(0, service.reads.get());
             event(service, "example.chat");
             idle(1200);
-            assertTrue("baseline should be scanned", service.reads.get() > 0);
+            assertTrue("foreground should be checked", service.reads.get() > 0);
             assertTrue(engine.requests.isEmpty());
             service.root = chat("history", ">mine", "hello", "hello");
             event(service, "example.chat");
             event(service, "example.chat");
             idle(1200);
-            assertEquals(Arrays.asList("hello", "hello"), engine.requests);
+            assertTrue(engine.requests.isEmpty());
+            for (int previousMode : new int[]{0, 1, 2, 3, 4}) {
+                settings.prefs.edit().putInt(Settings.MODE, previousMode).commit();
+                service.root = chat("history");
+                event(service, "example.chat");
+                idle(1100);
+                service.root = chat("history", "new message");
+                event(service, "example.chat");
+                idle(1500);
+                assertTrue(engine.requests.isEmpty());
+            }
             settings.prefs.edit().putBoolean(Settings.ON, false).commit();
             service.root = chat("hello", "after pause");
             event(service, "example.chat");
             idle(1200);
-            assertEquals(2, engine.requests.size());
+            assertTrue(engine.requests.isEmpty());
         } finally {
             ModelFile.file(service).delete();
             controller.destroy();

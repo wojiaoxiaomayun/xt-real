@@ -3,10 +3,20 @@ package dev.xt.real;
 import static dev.xt.real.Ui.*;
 
 import android.annotation.SuppressLint;
+import android.content.ClipData;
+import android.content.ClipDescription;
+import android.content.ClipboardManager;
 import android.content.Context;
+import android.content.res.ColorStateList;
 import android.graphics.PixelFormat;
+import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.InsetDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PersistableBundle;
 import android.util.DisplayMetrics;
 import android.view.Gravity;
 import android.view.MotionEvent;
@@ -16,7 +26,7 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
-import java.util.ArrayDeque;
+import java.util.function.Consumer;
 
 final class TranslationOverlay {
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -24,13 +34,15 @@ final class TranslationOverlay {
     private final WindowManager.LayoutParams params;
     private final LinearLayout panel;
     private final ScrollView scroll;
-    private final TextView title, output;
-    private final ArrayDeque<String> recent = new ArrayDeque<>();
+    private final TextView title, output, paste;
+    private Runnable dismissPicker;
     private final Runnable hide = this::clear;
     private final Ui ui;
     private boolean attached, dismissed;
+    private Consumer<String> pendingPaste;
+    private final Runnable pasteTimeout = () -> finishPaste(null);
 
-    TranslationOverlay(Context c) {
+    TranslationOverlay(Context c, Runnable onPaste) {
         ui = new Ui(c);
         wm = c.getSystemService(WindowManager.class);
         params = new WindowManager.LayoutParams(WRAP, WRAP,
@@ -40,18 +52,28 @@ final class TranslationOverlay {
                 PixelFormat.TRANSLUCENT);
         params.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
         params.y = ui.dp(84);
-        panel = ui.box(false);
-        panel.setBackground(ui.shape(0xf51a3334, 20));
+        panel = new LinearLayout(c) {
+            @Override public void onWindowFocusChanged(boolean hasFocus) {
+                super.onWindowFocusChanged(hasFocus);
+                if (hasFocus && pendingPaste != null && acceptingFocus()) readClipboard();
+            }
+        };
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setBackground(ui.gradient(20));
         panel.setElevation(ui.dp(6));
         LinearLayout top = ui.box(true);
-        title = ui.text("", 13, 0xffa0f1d2, true);
+        title = ui.text("", 13, ui.glow, true);
         title.setGravity(Gravity.CENTER_VERTICAL);
         title.setMinHeight(ui.dp(46));
         ui.pad(title, 18, 6);
         ui.expand(top, title);
+        paste = pasteButton(onPaste);
+        paste.setVisibility(View.GONE);
+        top.addView(paste, WRAP, WRAP);
         TextView close = ui.button("×", WHITE, 0, this::clear);
-        close.setTextSize(21);
-        close.setContentDescription("关闭本条译文");
+        close.setTextSize(20);
+        close.setTypeface(Typeface.DEFAULT);
+        close.setContentDescription("关闭浮窗");
         top.addView(close, ui.dp(48), ui.dp(48));
         ui.add(panel, top, 0);
         scroll = new ScrollView(c) {
@@ -66,6 +88,25 @@ final class TranslationOverlay {
         scroll.addView(output, MATCH, WRAP);
         ui.add(panel, scroll, 0);
         enableDrag();
+    }
+
+    private TextView pasteButton(Runnable onPaste) {
+        TextView button = ui.button("粘贴", WHITE, 0, onPaste);
+        button.setContentDescription("粘贴翻译");
+        button.setTextSize(13);
+        button.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        Drawable icon = ui.c.getDrawable(R.drawable.ic_paste).mutate();
+        icon.setBounds(0, 0, ui.dp(15), ui.dp(15));
+        icon.setTint(WHITE);
+        button.setCompoundDrawablesRelative(icon, null, null, null);
+        button.setCompoundDrawablePadding(ui.dp(4));
+        // Inset only the artwork. The full 48 dp height remains tappable.
+        GradientDrawable chip = ui.shape(0x24ffffff, 24);
+        chip.setStroke(Math.max(1, ui.dp(1) / 2), 0x55ffffff);
+        RippleDrawable ripple = new RippleDrawable(ColorStateList.valueOf(0x42ffffff), chip, ui.shape(WHITE, 24));
+        button.setBackground(new InsetDrawable(ripple, ui.dp(3), ui.dp(10), ui.dp(3), ui.dp(10)));
+        ui.pad(button, 13, 14);
+        return button;
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -87,9 +128,96 @@ final class TranslationOverlay {
         });
     }
 
+    void offerPick(Runnable dismissPicker) {
+        this.dismissPicker = dismissPicker;
+        direction("点选文字");
+        scroll.setVisibility(View.GONE);
+        paste.setVisibility(View.VISIBLE);
+        show("", false);
+        if (!attached) clear();
+    }
+
+    private void stopPicking() {
+        if (dismissPicker == null) return;
+        dismissPicker.run();
+        dismissPicker = null;
+        paste.setVisibility(View.GONE);
+        scroll.setVisibility(View.VISIBLE);
+    }
+
     void begin(String direction) {
+        paste.setVisibility(View.GONE);
         direction(direction);
         show("翻译中…", false);
+    }
+
+    void offerPaste(String reason) {
+        direction("手动翻译");
+        paste.setVisibility(View.VISIBLE);
+        show(reason, false);
+        main.postDelayed(hide, 15000);
+    }
+
+    boolean pasting() { return pendingPaste != null; }
+
+    // Only the already-visible panel takes focus, without opening the keyboard or an activity.
+    void requestPaste(Consumer<String> callback) {
+        if (!attached || pasting() || paste.getVisibility() != View.VISIBLE) return;
+        // Remove the full-screen touch layer before this same panel requests clipboard focus.
+        if (dismissPicker != null) {
+            stopPicking();
+            direction("粘贴翻译");
+            show("正在粘贴…", false);
+        }
+        pendingPaste = callback;
+        main.removeCallbacks(hide);
+        paste.setEnabled(false);
+        params.flags &= ~WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
+        params.flags |= WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM;
+        main.postDelayed(pasteTimeout, 1200);
+        wm.updateViewLayout(panel, params);
+    }
+
+    private boolean acceptingFocus() {
+        return (params.flags & WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE) == 0;
+    }
+
+    private void readClipboard() {
+        String text = null;
+        try {
+            text = plainText(ui.c.getSystemService(ClipboardManager.class).getPrimaryClip());
+        } catch (SecurityException denied) {
+            // The user can retry in this panel if the system declined the paste.
+        }
+        finishPaste(text);
+    }
+
+    static String plainText(ClipData clip) {
+        if (clip == null || clip.getItemCount() != 1) return null;
+        PersistableBundle extras = clip.getDescription().getExtras();
+        if (extras != null && extras.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE)) return null;
+        CharSequence text = clip.getItemAt(0).getText();
+        return text == null ? null : text.toString().trim();
+    }
+
+    private void releaseFocus() {
+        main.removeCallbacks(pasteTimeout);
+        params.flags |= WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
+        params.flags &= ~WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM;
+        paste.setEnabled(true);
+    }
+
+    private void finishPaste(String text) {
+        Consumer<String> request = pendingPaste;
+        if (request == null || !acceptingFocus()) return;
+        releaseFocus();
+        wm.updateViewLayout(panel, params);
+        // Allow WindowManager to return focus to the original app before checking its identity.
+        main.postDelayed(() -> {
+            if (pendingPaste != request) return;
+            pendingPaste = null;
+            request.accept(text);
+        }, 100);
     }
 
     private void direction(String direction) {
@@ -115,21 +243,20 @@ final class TranslationOverlay {
                 return;
             }
         }
-        StringBuilder value = new StringBuilder();
-        for (String previous : recent) value.append(previous).append("\n\n");
-        output.setText(value.append(translation));
+        output.setText(translation);
         scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
         if (done) {
-            if (recent.size() == 2) recent.removeFirst();
-            recent.addLast(translation);
             main.postDelayed(hide, Math.min(30000, 7500 + translation.length() * 120L));
         }
     }
 
     void clear() {
+        stopPicking();
+        pendingPaste = null;
+        releaseFocus();
         main.removeCallbacks(hide);
         dismissed = true;
-        recent.clear();
+        paste.setVisibility(View.GONE);
         output.setText("");
         if (attached) {
             wm.removeViewImmediate(panel);

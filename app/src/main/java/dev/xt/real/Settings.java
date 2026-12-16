@@ -8,16 +8,57 @@ import java.util.Set;
 import java.util.TreeSet;
 
 final class Settings {
-    static final String APP = "app", ON = "on", LEFT = "left", FROM = "from", TO = "to";
+    static final String APP = "app", ON = "on", FROM = "from", TO = "to";
     static final String MODE = "mode", APPS = "apps", SOURCES = "sources", DETECT = "auto";
-    static final int BOTH = 0, MANUAL = 1, AUTO = 2, SELECTED = 3;
-    static final String[] MODES = {"自动 + 手动", "仅手动", "仅自动", "选中文本翻译"};
+    static final String THEME = "theme";
+    enum Theme {
+        COAST("海岸蓝", R.style.Coast), IRIS("鸢尾紫", R.style.Iris),
+        ROSE("蔷薇粉", R.style.Rose), AMBER("琥珀橙", R.style.Amber),
+        LAGOON("松石青", R.style.Lagoon), GRAPHITE("石墨灰", R.style.Graphite);
+
+        final String label;
+        final int style;
+        Theme(String label, int style) {
+            this.label = label;
+            this.style = style;
+        }
+        static Theme current(Context context) {
+            String name = context.getSharedPreferences("translator", Context.MODE_PRIVATE).getString(THEME, "");
+            for (Theme theme : values()) if (theme.name().equals(name)) return theme;
+            return COAST;
+        }
+    }
+
+    enum Mode {
+        MANUAL(1, "仅手动", "点选、长按或三击消息",
+                "用浮钮点选消息，或长按、三击消息。", R.drawable.ic_touch),
+        SELECTED(3, "选中文本翻译", "选中文字后点悬浮按钮",
+                "选中一段文字，再点悬浮按钮。", R.drawable.ic_selection),
+        COMBINED(4, "点选 + 粘贴", "点选消息或粘贴翻译",
+                "点浮钮后，直接点文字或点「粘贴」。", R.drawable.ic_paste);
+
+        final int id, icon;
+        final String label, hint, description;
+        Mode(int id, String label, String hint, String description, int icon) {
+            this.id = id;
+            this.label = label;
+            this.hint = hint;
+            this.description = description;
+            this.icon = icon;
+        }
+
+        static Mode fromId(int id) {
+            // Only preserve gesture triggers for users who explicitly selected manual mode.
+            for (Mode mode : values()) if (mode.id == id) return mode;
+            return SELECTED;
+        }
+    }
 
     final SharedPreferences prefs;
     final String from, to;
     final Set<String> apps, sources;
-    final boolean left, enabled;
-    final int mode;
+    final boolean enabled;
+    final Mode mode;
 
     Settings(Context context) {
         prefs = context.getSharedPreferences("translator", Context.MODE_PRIVATE);
@@ -34,13 +75,12 @@ final class Settings {
         langs.remove(to);
         sources = Collections.unmodifiableSet(langs);
         from = langs.size() == 1 ? langs.iterator().next() : DETECT;
-        left = prefs.getBoolean(LEFT, true);
-        mode = prefs.getInt(MODE, BOTH);
+        mode = Mode.fromId(prefs.getInt(MODE, Mode.SELECTED.id));
         enabled = prefs.getBoolean(ON, false) && !apps.isEmpty() && ModelFile.ready(context);
     }
 
-    boolean automatic() { return mode == AUTO || mode == BOTH; }
-    boolean gestures() { return mode == MANUAL || mode == BOTH; }
+    boolean gestures() { return mode == Mode.MANUAL; }
+    boolean canPick() { return mode == Mode.MANUAL || mode == Mode.COMBINED; }
 
     String sourceLabel() {
         return sources.size() > 1 ? "自动 · " + sources.size() + " 种" : name(from);

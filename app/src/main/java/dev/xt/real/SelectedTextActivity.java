@@ -27,13 +27,13 @@ public final class SelectedTextActivity extends Activity {
         Ui ui = new Ui(this);
         LinearLayout body = ui.box(false);
         ui.pad(body, 22, 18);
-        TextView heading = ui.text("", 14, GREEN, true);
+        TextView heading = ui.text("", 14, ui.accent, true);
         String destination = Settings.name(settings.to);
         heading.setText(getString(R.string.language_direction, settings.sourceLabel(), destination));
         ui.add(body, heading, 0);
-        TextView result = ui.text("正在本机翻译…", 18, INK, false);
+        TextView result = ui.text("正在本机翻译…", 18, ui.ink, false);
         ui.add(body, result, 20);
-        ui.add(body, ui.button("关闭", WHITE, GREEN, this::finish), 20);
+        ui.add(body, ui.button("关闭", WHITE, ui.accent, this::finish), 20);
         ScrollView scroll = new ScrollView(this);
         scroll.addView(body, MATCH, WRAP);
         setContentView(scroll);

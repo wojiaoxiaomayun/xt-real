@@ -5,7 +5,6 @@ import android.os.Build;
 import android.view.accessibility.AccessibilityNodeInfo;
 
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.regex.Pattern;
@@ -14,23 +13,17 @@ import java.util.regex.Pattern;
 final class ScreenReader {
     private static final Pattern NON_MESSAGE = Pattern.compile(
             "(^|_)(avatar|time|timestamp|date|nickname|sender|username|status|toolbar|badge|subtitle|action|reaction|divider|title|hint)(_|$)");
-    private static final int MAX_NODES = 360;
+    private static final int MAX_NODES = 1200;
     private final Rect screen = new Rect();
     private final List<Item> items = new ArrayList<>();
-    private int count, headerBottom, composerTop;
+    private int count;
     private final String pkg;
     private final float density;
-    private boolean manual;
     private boolean selectionOnly;
+    private boolean preferRange;
     private boolean pointBlocked;
     private int touchX, touchY;
-
-    static final class Snapshot {
-        final int window;
-        int heading;
-        final List<MessageDelta.Line> lines = new ArrayList<>();
-        Snapshot(int window) { this.window = window; }
-    }
+    private final Rect touchArea = new Rect();
 
     private static final class Item {
         final Rect rect;
@@ -43,11 +36,16 @@ final class ScreenReader {
         this.density = density;
     }
 
-    // Read the live range when the user presses 译; never reuse an earlier selection.
+    // Read the live range when the user presses the button; never reuse an earlier selection.
     String selected(AccessibilityNodeInfo root) {
         selectionOnly = true;
-        if (!collectTargets(root, -1, -1) || items.size() != 1) return null;
-        return items.get(0).text;
+        if (!collectTargets(root, -1, -1) || items.isEmpty()) return null;
+        // Some views expose the same selection on both the container and its child.
+        Item first = items.get(0);
+        for (Item item : items) {
+            if (!first.text.equals(item.text) || !Rect.intersects(first.rect, item.rect)) return null;
+        }
+        return first.text;
     }
 
     private void selection(AccessibilityNodeInfo node, Rect bounds) {
@@ -73,47 +71,41 @@ final class ScreenReader {
     }
 
     String at(AccessibilityNodeInfo root, int x, int y) {
+        return at(root, x, y, false);
+    }
+
+    String at(AccessibilityNodeInfo root, int x, int y, boolean preferRange) {
+        this.preferRange = preferRange;
         if (x < 0 || y < 0 || !collectTargets(root, x, y) || pointBlocked) return null;
-        Item best = null;
+        Item best = null, nearby = null;
+        boolean ambiguous = false;
         for (Item item : items) {
-            if (!item.rect.contains(x, y)) continue;
-            if (best == null || best.rect.contains(item.rect)) best = item;
+            if (item.rect.contains(x, y)) {
+                if (best == null || best.rect.contains(item.rect)) best = item;
+            } else if (nearby == null) {
+                nearby = item;
+            } else if (!nearby.text.equals(item.text) || !Rect.intersects(nearby.rect, item.rect)) {
+                ambiguous = true;
+            }
         }
-        return best == null ? null : best.text;
+        if (best != null) return best.text;
+        return ambiguous || nearby == null ? null : nearby.text;
     }
 
     private boolean collectTargets(AccessibilityNodeInfo root, int x, int y) {
         if (root == null || !pkg.contentEquals(safe(root.getPackageName()))) return false;
         root.getBoundsInScreen(screen);
         if (screen.isEmpty() || (x >= 0 && !screen.contains(x, y))) return false;
-        manual = true;
         touchX = x;
         touchY = y;
-        visit(root, 0, new Snapshot(root.getWindowId()));
+        int margin = Math.round(8 * density);
+        touchArea.set(x - margin, y - margin, x + margin + 1, y + margin + 1);
+        visit(root, 0);
         return true;
     }
 
-    Snapshot read(AccessibilityNodeInfo root) {
-        if (!pkg.contentEquals(safe(root.getPackageName()))) return null;
-        root.getBoundsInScreen(screen);
-        if (screen.isEmpty()) return null;
-        headerBottom = screen.top + Math.min((int) (density * 76), screen.height() / 5);
-        composerTop = screen.bottom - (int) (density * 32);
-        Snapshot snapshot = new Snapshot(root.getWindowId());
-        visit(root, 0, snapshot);
-        items.sort(Comparator.comparingInt((Item x) -> x.rect.top).thenComparingInt(x -> x.rect.left));
-        Item last = null;
-        for (Item item : items) {
-            if (item.rect.centerY() >= composerTop) continue;
-            if (last != null && last.text.equals(item.text) && Rect.intersects(last.rect, item.rect)) continue;
-            snapshot.lines.add(new MessageDelta.Line(item.text, item.rect.centerX() < screen.centerX()));
-            last = item;
-        }
-        return snapshot;
-    }
-
-    private void visit(AccessibilityNodeInfo node, int depth, Snapshot snapshot) {
-        if (++count > MAX_NODES || depth > 30) return;
+    private void visit(AccessibilityNodeInfo node, int depth) {
+        if (++count > MAX_NODES || depth > 48) return;
         String type = safe(node.getClassName());
         Rect bounds = new Rect();
         node.getBoundsInScreen(bounds);
@@ -121,41 +113,33 @@ final class ScreenReader {
         if (node.isPassword() || (Build.VERSION.SDK_INT >= 34 && node.isAccessibilityDataSensitive())
                 || (node.getPackageName() != null && !pkg.contentEquals(node.getPackageName()))
                 || node.isEditable() || type.endsWith("EditText") || node.getInputType() != 0) {
-            if (manual && visible && bounds.contains(touchX, touchY)) pointBlocked = true;
-            if (visible && bounds.top > screen.centerY()) composerTop = Math.min(composerTop, bounds.top);
+            if (visible && bounds.contains(touchX, touchY)) pointBlocked = true;
             return;
         }
-        if (selectionOnly) {
+        if (selectionOnly || (preferRange && bounds.contains(touchX, touchY)
+                && node.getTextSelectionStart() >= 0 && node.getTextSelectionEnd() >= 0
+                && node.getTextSelectionStart() != node.getTextSelectionEnd())) {
             if (visible && !node.isShowingHintText()) selection(node, bounds);
-        } else if (visible && (!manual || touchX < 0 || bounds.contains(touchX, touchY))
+        } else if (visible && (touchX < 0 || Rect.intersects(touchArea, bounds))
                 && !type.endsWith("Button") && !type.endsWith("Switch")
                 && !type.endsWith("CheckBox") && !node.isCheckable() && !node.isShowingHintText()) {
             String id = safe(node.getViewIdResourceName());
             id = id.substring(id.lastIndexOf('/') + 1).toLowerCase(Locale.ROOT);
             CharSequence text = node.getText();
             // Some custom chat views publish the bubble only as an accessibility label.
-            if ((text == null || text.length() == 0) && node.getChildCount() == 0
-                    && !type.endsWith("ImageView") && (manual || type.endsWith("TextView")
-                    || type.equals("android.view.View"))) text = node.getContentDescription();
+            boolean bubble = node.isLongClickable() && bounds.contains(touchX, touchY);
+            if ((text == null || text.length() == 0) && (node.getChildCount() == 0 || bubble)
+                    && !type.endsWith("ImageView")) text = node.getContentDescription();
             if (text != null && text.length() > 0 && text.length() <= 2000) {
                 String value = text.toString().trim();
-                if (manual) {
-                    if (!value.isEmpty() && (touchX >= 0 || !NON_MESSAGE.matcher(id).find()))
-                        items.add(new Item(bounds, value));
-                } else if (bounds.centerY() < headerBottom) {
-                    if (snapshot.heading == 0 && !value.isEmpty() && !id.contains("status")
-                            && !id.contains("subtitle") && !id.contains("time")) {
-                        snapshot.heading = value.hashCode();
-                    }
-                } else if (!value.isEmpty() && !NON_MESSAGE.matcher(id).find()) {
+                if (!value.isEmpty() && (bounds.contains(touchX, touchY) || !NON_MESSAGE.matcher(id).find()))
                     items.add(new Item(bounds, value));
-                }
             }
         }
         for (int i = 0; i < node.getChildCount() && count < MAX_NODES; i++) {
             AccessibilityNodeInfo child = node.getChild(i);
             if (child == null) continue;
-            try { visit(child, depth + 1, snapshot); }
+            try { visit(child, depth + 1); }
             finally { recycle(child); }
         }
     }

@@ -78,7 +78,7 @@ public class Engine extends Application {
     final class Job implements NativeMt.Stream {
         private volatile boolean cancelled;
         volatile String source;
-        volatile boolean skipped;
+        volatile boolean hasTranslation;
         private final Listener listener;
         private String latest = "";
         private long lastUpdate;
@@ -121,7 +121,6 @@ public class Engine extends Application {
                     }
                     if (cancelled) return;
                     if (source == null || source.equals(settings.to)) {
-                        skipped = true;
                         publish(source == null ? "无法识别或不在所选范围内，请指定原文语言"
                                 : "原文已是" + Settings.name(settings.to), true);
                         return;
@@ -137,6 +136,7 @@ public class Engine extends Application {
                 }
                 int code = NativeMt.run(handle, text.replace('\0', ' ').getBytes(StandardCharsets.UTF_8),
                         source, settings.to, this);
+                hasTranslation = (code == 0 || code == -2) && !latest.trim().isEmpty();
                 String output = switch (code) {
                     case 0 -> latest.trim().isEmpty() ? "没有生成译文" : latest.trim();
                     case -2 -> latest.trim() + "…（已截断）";

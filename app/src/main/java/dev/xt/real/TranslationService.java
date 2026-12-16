@@ -9,6 +9,7 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.graphics.Rect;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
@@ -16,7 +17,6 @@ import android.os.SystemClock;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 
-import java.util.ArrayDeque;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -24,22 +24,18 @@ public class TranslationService extends AccessibilityService
         implements SharedPreferences.OnSharedPreferenceChangeListener, ManualOverlay.Listener {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService scanner = Executors.newSingleThreadExecutor();
-    private final ArrayDeque<String> queue = new ArrayDeque<>();
-    private final MessageDelta delta = new MessageDelta();
     private TranslationOverlay overlay;
     private ManualOverlay manual;
+    private Settings.Theme theme;
     private final TripleTap taps = new TripleTap();
     private int requestId;
-    private boolean selecting;
-    private long popupUntil, resumeAutoAt;
-    private final Runnable resumeAuto = this::next;
+    private long popupUntil;
     private Engine.Job job;
     private Settings settings;
     private String sessionPackage = "";
     private static final int GESTURE = -1, SELECTED_TEXT = -2;
-    private int window = -1, heading, generation;
-    private long settleUntil;
-    private boolean scrollingUp, busy, dirty, connected, scheduled;
+    private int window = -1;
+    private boolean connected, scheduled;
 
     private final BroadcastReceiver screenOff = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) { reset(); }
@@ -48,8 +44,6 @@ public class TranslationService extends AccessibilityService
     @Override protected void onServiceConnected() {
         super.onServiceConnected();
         if (!connected) {
-            overlay = new TranslationOverlay(this);
-            manual = new ManualOverlay(this, this);
             registerReceiver(screenOff, new IntentFilter(Intent.ACTION_SCREEN_OFF));
             new Settings(this).prefs.registerOnSharedPreferenceChangeListener(this);
             connected = true;
@@ -65,20 +59,27 @@ public class TranslationService extends AccessibilityService
         reset();
         sessionPackage = "";
         settings = new Settings(this);
+        Settings.Theme current = Settings.Theme.current(this);
+        if (theme != current) {
+            theme = current;
+            manual = new ManualOverlay(this, this);
+            overlay = new TranslationOverlay(this, this::paste);
+        }
         AccessibilityServiceInfo info = getServiceInfo();
         if (info == null) return;
         info.packageNames = settings.enabled ? settings.apps.toArray(new String[0]) : new String[]{getPackageName()};
         info.eventTypes = settings.enabled ? AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
                 | AccessibilityEvent.TYPE_VIEW_SCROLLED | AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED : 0;
-        if (settings.enabled && settings.mode != Settings.AUTO) {
+        if (settings.enabled) {
             if (settings.gestures())
                 info.eventTypes |= AccessibilityEvent.TYPE_VIEW_CLICKED | AccessibilityEvent.TYPE_VIEW_LONG_CLICKED;
-            info.eventTypes |= AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED;
+            else if (settings.mode == Settings.Mode.SELECTED)
+                info.eventTypes |= AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED;
             info.flags |= AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS;
         } else {
             info.flags &= ~AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS;
         }
-        info.notificationTimeout = 0; // keep individual clicks; content scans are coalesced below
+        info.notificationTimeout = 0; // Keep individual clicks for triple tap.
         setServiceInfo(info);
         // Launching a chat that's already open can produce no content-change event.
         if (settings.enabled) main.postDelayed(checkLaunch, 900);
@@ -108,17 +109,14 @@ public class TranslationService extends AccessibilityService
         }
         int type = event.getEventType();
         if (type == AccessibilityEvent.TYPE_VIEW_CLICKED || type == AccessibilityEvent.TYPE_VIEW_LONG_CLICKED) {
-            if (settings.gestures() && !locked() && !manual.picking()) gesture(event);
+            if (settings.gestures() && !locked() && !manual.picking() && !overlay.pasting()) gesture(event);
             return;
         }
         if (type == AccessibilityEvent.TYPE_VIEW_SCROLLED || type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED)
             taps.clear();
-        if (type == AccessibilityEvent.TYPE_VIEW_SCROLLED) {
-            scrollingUp = event.getScrollDeltaY() < 0 || (event.getItemCount() > 0
-                    && event.getToIndex() >= 0 && event.getToIndex() < event.getItemCount() - 1);
-        }
-        // Coalesce bursts without starving an active chat.
-        schedule(135);
+        // Only watch window identity here. Content is read on explicit user action.
+        if (window < 0 || type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+                || event.getWindowId() != window) schedule(135);
     }
 
     private void gesture(AccessibilityEvent event) {
@@ -151,87 +149,112 @@ public class TranslationService extends AccessibilityService
     }
 
     @Override public void onStartPicking() {
-        if (settings.mode == Settings.AUTO || activeWindow() != window || window < 0) return;
+        if (overlay.pasting() || activeWindow() != window || window < 0) return;
         popupUntil = 0;
         taps.clear();
-        readSelection(null, SELECTED_TEXT, -1);
+        if (settings.canPick()) {
+            cancelTranslation();
+            boolean combined = settings.mode == Settings.Mode.COMBINED;
+            manual.showPicker(combined);
+            if (combined && manual.picking()) overlay.offerPick(manual::dismiss);
+        } else readSelection(null, SELECTED_TEXT, -1);
     }
 
-    @Override public void onCancelPicking() { next(); }
+    @Override public void onCancelPicking() { overlay.clear(); }
 
     @Override public void onPick(int screenX, int screenY) {
-        int token = generation;
+        overlay.clear();
         int request = requestId;
         main.postDelayed(() -> {
-            if (token == generation && request == requestId && stillActive() && settings.mode != Settings.AUTO)
+            if (request == requestId && stillActive() && settings.canPick())
                 readSelection(null, screenX, screenY);
         }, 75);
     }
 
     private void readSelection(AccessibilityNodeInfo source, int x, int y) {
         cancelTranslation();
-        selecting = true;
-        int id = requestId, expectedWindow = window;
+        readTarget(source, x, y, requestId, false);
+    }
+
+    private void readTarget(AccessibilityNodeInfo source, int x, int y, int id, boolean retry) {
+        int expectedWindow = window;
         String pkg = sessionPackage;
+        boolean preferRange = settings.mode == Settings.Mode.COMBINED;
         submitScan(() -> {
             AccessibilityNodeInfo node = source;
             String value = null;
+            boolean unavailable = true;
             try {
-                if (x != GESTURE) node = getRootInActiveWindow();
-                ScreenReader reader = new ScreenReader(pkg, getResources().getDisplayMetrics().density);
-                if (node != null && node.getWindowId() == expectedWindow)
+                if (x != GESTURE) {
+                    // A just-opened selection menu can leave a stale (even 0 x 0) cached root.
+                    if (Build.VERSION.SDK_INT >= 33) clearCache();
+                    node = getRootInActiveWindow();
+                }
+                if (node != null && node.getWindowId() == expectedWindow
+                        && pkg.equals(String.valueOf(node.getPackageName()))) {
+                    Rect bounds = new Rect();
+                    node.getBoundsInScreen(bounds);
+                    unavailable = bounds.isEmpty();
+                    ScreenReader reader = new ScreenReader(pkg, getResources().getDisplayMetrics().density);
                     value = x == SELECTED_TEXT ? reader.selected(node)
-                            : x == GESTURE ? reader.forGesture(node) : reader.at(node, x, y);
+                            : x == GESTURE ? reader.forGesture(node) : reader.at(node, x, y, preferRange);
+                }
             } catch (RuntimeException stale) {
                 // The original view may have disappeared as its menu opened.
+                unavailable = true;
             } finally {
                 if (node != null) ScreenReader.recycle(node);
             }
             String text = value;
+            boolean emptyWindow = unavailable;
             main.post(() -> {
                 if (id != requestId) return;
-                selecting = false;
+                if (emptyWindow && !retry && x != GESTURE) {
+                    main.postDelayed(() -> {
+                        if (id != requestId) return;
+                        if (!stillActive()) { reset(); return; }
+                        readTarget(null, x, y, id, true);
+                    }, 150);
+                    return;
+                }
                 if (!stillActive()) { reset(); return; }
                 if (text == null) {
-                    if (x == SELECTED_TEXT && settings.mode != Settings.SELECTED) {
-                        manual.showPicker();
-                        return;
-                    }
-                    overlay.begin("点选翻译");
-                    overlay.show(x == SELECTED_TEXT ? "没有读到选中文字。请在选词菜单中点「随译」，或切换到「仅手动」点选整条消息。"
-                            : x == GESTURE ? "没读到这条消息。请关闭菜单，点「译」再点消息文字。"
-                            : "这里没有可读取的文字。请点文字中央，或复制后粘贴到「试译一句」。", true);
-                    deferAuto();
-                } else translate(text, true);
+                    String reason = emptyWindow ? "请先复制要翻译的文字。"
+                            : x == SELECTED_TEXT ? "未读到选区，请复制选中的文字。"
+                            : x == GESTURE ? "未读到这条消息，请复制消息文字。"
+                            : "请点文字中央重试，或先复制文字。";
+                    overlay.offerPaste(reason);
+                } else translate(text);
             });
+        });
+    }
+
+    private void paste() {
+        if (overlay.pasting()) return;
+        if (!stillActive()) { reset(); return; }
+        popupUntil = 0;
+        cancelWork();
+        overlay.requestPaste(text -> {
+            if (!stillActive()) { reset(); return; }
+            if (text == null || text.isEmpty() || text.length() > 2000) {
+                overlay.offerPaste(text != null && text.length() > 2000
+                        ? "文字太长，请分段复制。" : "没有可粘贴的普通文字，请复制后重试。");
+                return;
+            }
+            translate(text);
         });
     }
 
     private void schedule(long delay) {
-        if (busy) { dirty = true; return; }
-        if (!scheduled) scheduled = main.postDelayed(scan, delay);
+        if (!scheduled) scheduled = main.postDelayed(checkWindow, delay);
     }
 
-    private final Runnable scan = () -> {
+    private final Runnable checkWindow = () -> {
         scheduled = false;
-        if (!connected || !settings.enabled || locked()) { reset(); return; }
-        int token = generation;
-        String pkg = sessionPackage;
-        boolean auto = settings.automatic();
-        boolean away = scrollingUp;
-        scrollingUp = false;
-        busy = true;
-        submitScan(() -> {
-            ScreenReader.Snapshot snapshot = capture(pkg, auto);
-            main.post(() -> {
-                busy = false;
-                if (token == generation && connected) accept(snapshot, away);
-                if (dirty && connected && settings.enabled) {
-                    dirty = false;
-                    schedule(110);
-                }
-            });
-        });
+        if (overlay.pasting()) { schedule(150); return; }
+        int id = activeWindow();
+        if (id < 0) reset();
+        else if (id != window && SystemClock.uptimeMillis() >= popupUntil) enter(id);
     };
 
     void submitScan(Runnable task) { scanner.execute(task); }
@@ -241,47 +264,11 @@ public class TranslationService extends AccessibilityService
                 || getSystemService(KeyguardManager.class).isKeyguardLocked();
     }
 
-    private ScreenReader.Snapshot capture(String pkg, boolean auto) {
-        AccessibilityNodeInfo root = null;
-        try {
-            root = getRootInActiveWindow();
-            if (root == null || root.getPackageName() == null || !pkg.contentEquals(root.getPackageName())) return null;
-            if (!auto) return new ScreenReader.Snapshot(root.getWindowId());
-            return new ScreenReader(pkg, getResources().getDisplayMetrics().density).read(root);
-        } catch (RuntimeException staleWindow) {
-            return null;
-        } finally {
-            if (root != null) ScreenReader.recycle(root);
-        }
-    }
-
     private void enter(int id) {
         reset();
         window = id;
-        settleUntil = SystemClock.uptimeMillis() + 420;
-        if (settings.automatic()) schedule(450);
-        if (settings.mode != Settings.AUTO) manual.show();
+        manual.show();
         main.postDelayed(guard, 450);
-    }
-
-    private void accept(ScreenReader.Snapshot snapshot, boolean away) {
-        if (snapshot == null || locked()) { reset(); return; }
-        long now = SystemClock.uptimeMillis();
-        if (snapshot.window != window && now < popupUntil) return;
-        if (snapshot.window != window || (heading != 0 && snapshot.heading != 0 && heading != snapshot.heading)) {
-            enter(snapshot.window);
-        }
-        if (!settings.automatic()) return;
-        if (snapshot.heading != 0) heading = snapshot.heading;
-        if (now < settleUntil) {
-            delta.baseline(snapshot.lines);
-            return;
-        }
-        for (String line : delta.changes(snapshot.lines, away, settings.left, settings.from)) {
-            if (queue.size() == 8) queue.removeFirst();
-            queue.addLast(line);
-        }
-        next();
     }
 
     // Package-scoped events do not announce a switch to an unrelated app.
@@ -309,68 +296,40 @@ public class TranslationService extends AccessibilityService
 
     private final Runnable guard = new Runnable() {
         @Override public void run() {
-            if (!stillActive()) reset();
+            if (locked() || (!overlay.pasting() && !stillActive())) reset();
             else main.postDelayed(this, 450);
         }
     };
 
-    private void next() {
-        if (job != null || queue.isEmpty() || selecting || manual.picking()
-                || SystemClock.uptimeMillis() < resumeAutoAt) return;
-        if (!stillActive()) { reset(); return; }
-        translate(queue.removeFirst(), false);
-    }
-
-    private void translate(String message, boolean byHand) {
-        boolean detect = Settings.DETECT.equals(settings.from);
-        String prefix = byHand ? "手动  ·  " : "";
+    private void translate(String message) {
         String target = "  →  " + Settings.name(settings.to);
-        if (byHand || !detect) overlay.begin(prefix + settings.sourceLabel() + target);
-        boolean[] waitingForSource = {detect};
+        overlay.begin(settings.sourceLabel() + target);
         job = ((Engine)getApplication()).translate(message, settings, (text, done) -> {
             if (!stillActive()) { reset(); return; }
-            if (byHand || !job.skipped) {
-                if (waitingForSource[0]) {
-                    waitingForSource[0] = false;
-                    String label = prefix + Settings.name(job.source == null ? Settings.DETECT : job.source) + target;
-                    if (byHand) overlay.setDirection(label);
-                    else overlay.begin(label);
-                }
-                overlay.show(text, done);
-            }
-            if (done) {
-                job = null;
-                if (byHand) deferAuto();
-                else next();
-            }
+            if (Settings.DETECT.equals(settings.from) && job.source != null)
+                overlay.setDirection(Settings.name(job.source) + target);
+            overlay.show(text, done);
+            if (done) job = null;
         });
     }
 
-    private void deferAuto() {
-        resumeAutoAt = SystemClock.uptimeMillis() + 4500;
-        main.postDelayed(resumeAuto, 4500);
-    }
-
     private void cancelTranslation() {
-        requestId++;
-        selecting = false;
-        resumeAutoAt = 0;
-        main.removeCallbacks(resumeAuto);
-        if (job != null) job.cancel();
-        job = null;
+        cancelWork();
         if (overlay != null) overlay.clear();
     }
 
+    private void cancelWork() {
+        requestId++;
+        if (job != null) job.cancel();
+        job = null;
+    }
+
     private void reset() {
-        generation++;
-        main.removeCallbacks(scan);
+        main.removeCallbacks(checkWindow);
         main.removeCallbacks(checkLaunch);
         main.removeCallbacks(guard);
-        scrollingUp = dirty = scheduled = false;
+        scheduled = false;
         window = -1;
-        heading = 0;
-        queue.clear();
-        delta.clear();
         taps.clear();
         popupUntil = 0;
         cancelTranslation();

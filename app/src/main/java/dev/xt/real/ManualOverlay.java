@@ -13,6 +13,7 @@ import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
+import android.widget.ImageButton;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -20,15 +21,16 @@ import android.widget.Toast;
 final class ManualOverlay {
     interface Listener {
         void onStartPicking();
-        void onCancelPicking();
         void onPick(int screenX, int screenY);
+        void onCancelPicking();
     }
 
     private final Ui ui;
     private final WindowManager wm;
     private final Listener listener;
-    private final TextView button;
+    private final ImageButton button;
     private final FrameLayout picker;
+    private final TextView hint;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Runnable timeout = this::cancel;
     private final WindowManager.LayoutParams position;
@@ -39,14 +41,15 @@ final class ManualOverlay {
         this.listener = listener;
         ui = new Ui(context);
         wm = context.getSystemService(WindowManager.class);
-        position = params(ui.dp(50), ui.dp(50));
+        position = params(ui.dp(52), ui.dp(52));
         position.gravity = Gravity.TOP | Gravity.END;
         position.x = ui.dp(8);
         position.y = context.getResources().getDisplayMetrics().heightPixels / 3;
-        button = ui.button("译", WHITE, GREEN, this::activate);
-        ui.touch(button, GREEN, 25);
+        button = new ImageButton(context, null, 0);
+        button.setImageDrawable(ui.bubble());
+        button.setOnClickListener(v -> activate());
+        ui.touch(button, ui.accent, 26);
         ui.pad(button, 0, 0);
-        button.setTextSize(19);
         button.setContentDescription("点选消息翻译");
         button.setElevation(ui.dp(5));
         int slop = ViewConfiguration.get(context).getScaledTouchSlop();
@@ -57,13 +60,17 @@ final class ManualOverlay {
             @Override public boolean onTouch(View v, MotionEvent e) {
                 switch (e.getActionMasked()) {
                     case MotionEvent.ACTION_DOWN:
+                        v.setPressed(true);
                         start = position.y;
                         down = e.getRawY();
                         moved = false;
                         break;
                     case MotionEvent.ACTION_MOVE:
                         int dy = Math.round(e.getRawY() - down);
-                        if (Math.abs(dy) > slop) moved = true;
+                        if (Math.abs(dy) > slop) {
+                            moved = true;
+                            v.setPressed(false);
+                        }
                         if (moved && visible) {
                             int limit = v.getResources().getDisplayMetrics().heightPixels - ui.dp(112);
                             position.y = Math.max(0, Math.min(limit, start + dy));
@@ -71,7 +78,11 @@ final class ManualOverlay {
                         }
                         break;
                     case MotionEvent.ACTION_UP:
+                        v.setPressed(false);
                         if (!moved) v.performClick();
+                        break;
+                    case MotionEvent.ACTION_CANCEL:
+                        v.setPressed(false);
                         break;
                 }
                 return true;
@@ -79,8 +90,8 @@ final class ManualOverlay {
         });
 
         picker = new FrameLayout(context);
-        picker.setBackgroundColor(0x2200362d);
-        TextView hint = ui.button("点一下要翻译的文字　 ·　取消 ×", WHITE, 0xf0163835, this::cancel);
+        picker.setBackgroundColor(0x22000000 | (ui.deep & 0xffffff));
+        hint = ui.button("点一下要翻译的文字　 ·　取消 ×", WHITE, ui.deep, this::cancel);
         FrameLayout.LayoutParams hintParams = new FrameLayout.LayoutParams(WRAP, WRAP,
                 Gravity.TOP | Gravity.CENTER_HORIZONTAL);
         hintParams.topMargin = ui.dp(8);
@@ -122,13 +133,14 @@ final class ManualOverlay {
         if (visible && !picking) listener.onStartPicking();
     }
 
-    void showPicker() {
+    void showPicker(boolean combined) {
         if (!visible || picking) return;
+        hint.setVisibility(combined ? View.GONE : View.VISIBLE);
         picking = add(picker, params(MATCH, MATCH));
         if (picking) {
             button.setVisibility(View.INVISIBLE);
             main.postDelayed(timeout, 10000);
-        } else listener.onCancelPicking();
+        }
     }
 
     boolean picking() { return picking; }
@@ -139,7 +151,7 @@ final class ManualOverlay {
         listener.onCancelPicking();
     }
 
-    private void dismiss() {
+    void dismiss() {
         if (!picking) return;
         main.removeCallbacks(timeout);
         picking = false;

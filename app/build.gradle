@@ -18,6 +18,10 @@ android {
 
     // Local installable preview. Keep the normal release artifact unsigned.
     buildTypes {
+        debug {
+            applicationIdSuffix '.debug'
+            versionNameSuffix '-debug'
+        }
         preview {
             debuggable false
             signingConfig signingConfigs.debug

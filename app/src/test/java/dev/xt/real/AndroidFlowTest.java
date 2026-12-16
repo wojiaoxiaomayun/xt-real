@@ -1,7 +1,12 @@
 package dev.xt.real;
 
 import android.app.AlertDialog;
+import android.app.Dialog;
+import android.content.ClipData;
+import android.content.ClipDescription;
 import android.content.Intent;
+import android.content.pm.ResolveInfo;
+import android.os.PersistableBundle;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Rect;
@@ -9,6 +14,8 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.TextView;
+import android.widget.EditText;
+import android.widget.ListView;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
@@ -16,9 +23,12 @@ import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.GraphicsMode;
 import org.robolectric.shadows.ShadowAlertDialog;
+import org.robolectric.shadows.ShadowDialog;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.util.Set;
+import java.util.List;
+import java.util.HashSet;
 
 import static org.junit.Assert.*;
 import static org.robolectric.Shadows.shadowOf;
@@ -126,12 +136,11 @@ public class AndroidFlowTest {
                 node("title", 50, 12), node("reply", 260, 450), node("message", 20, 390)}) {
             shadowOf(root).addChild(n);
         }
-        assertNull(new ScreenReader("unrelated.app", 1f).read(root));
-        ScreenReader.Snapshot snapshot = new ScreenReader("example.chat", 1f).read(root);
-        assertEquals(2, snapshot.lines.size());
-        assertEquals("message", snapshot.lines.get(0).text);
-        assertTrue(snapshot.lines.get(0).incoming);
-        assertFalse(snapshot.lines.get(1).incoming);
+        assertNull(new ScreenReader("unrelated.app", 1f).at(root, 45, 410));
+        for (int y : new int[]{120, 220, 320, 660})
+            assertNull(new ScreenReader("example.chat", 1f).at(root, 45, y));
+        assertEquals("message", new ScreenReader("example.chat", 1f).at(root, 45, 410));
+        assertEquals("reply", new ScreenReader("example.chat", 1f).at(root, 270, 470));
     }
 
     @Test public void explicitSelectionReadsCustomBubbleButHonorsSensitiveRegions() {
@@ -157,6 +166,61 @@ public class AndroidFlowTest {
         assertNull(new ScreenReader("example.chat", 1f).forGesture(editor));
         shadowOf(root).addChild(node("another", 14, 180));
         assertNull(new ScreenReader("example.chat", 1f).forGesture(root));
+    }
+
+    @Test public void pickerAllowsSmallMarginsButNeverGuessesBetweenMessagesOrThroughInputs() {
+        AccessibilityNodeInfo root = node("", 0, 0);
+        root.setBoundsInScreen(new Rect(0, 0, 400, 800));
+        shadowOf(root).addChild(node("one", 40, 300));
+        shadowOf(root).addChild(node("two", 40, 350));
+        assertEquals("one", new ScreenReader("example.chat", 1f).at(root, 33, 320));
+        assertNull(new ScreenReader("example.chat", 1f).at(root, 31, 320));
+        assertNull(new ScreenReader("example.chat", 1f).at(root, 85, 345));
+        AccessibilityNodeInfo input = node("private", 15, 300);
+        input.setEditable(true);
+        shadowOf(root).addChild(input);
+        assertNull(new ScreenReader("example.chat", 1f).at(root, 33, 320));
+        assertNull(new ScreenReader("example.chat", 1f).at(root, 90, 320));
+    }
+
+    @Test public void longClickableBubbleMayLabelDecorativeChildren() {
+        AccessibilityNodeInfo bubble = node("", 40, 300);
+        bubble.setClassName("android.view.ViewGroup");
+        bubble.setContentDescription("custom text");
+        bubble.setLongClickable(true);
+        shadowOf(bubble).addChild(node("", 40, 300));
+        assertEquals("custom text", new ScreenReader("example.chat", 1f).at(bubble, 45, 305));
+        shadowOf(bubble).addChild(node("precise text", 40, 300));
+        assertEquals("precise text", new ScreenReader("example.chat", 1f).at(bubble, 45, 305));
+    }
+
+    @Test public void nestedSelectionIsOneRangeButSeparateSelectionsAreAmbiguous() {
+        AccessibilityNodeInfo root = node("", 0, 0);
+        root.setBoundsInScreen(new Rect(0, 0, 400, 800));
+        AccessibilityNodeInfo parent = node("hello world", 40, 300);
+        parent.setTextSelection(0, 5);
+        AccessibilityNodeInfo child = node("hello world", 40, 300);
+        child.setTextSelection(5, 0);
+        shadowOf(parent).addChild(child);
+        shadowOf(root).addChild(parent);
+        assertEquals("hello", new ScreenReader("example.chat", 1f).selected(root));
+        assertEquals("hello", new ScreenReader("example.chat", 1f).at(root, 50, 310, true));
+        assertEquals("hello world", new ScreenReader("example.chat", 1f).at(root, 50, 310));
+        AccessibilityNodeInfo other = node("hello", 40, 400);
+        other.setTextSelection(0, 5);
+        shadowOf(root).addChild(other);
+        assertNull(new ScreenReader("example.chat", 1f).selected(root));
+    }
+
+    @Test public void pasteOnlyAcceptsOrdinaryText() {
+        ClipData secret = ClipData.newPlainText("", "sensitive");
+        PersistableBundle extras = new PersistableBundle();
+        extras.putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true);
+        secret.getDescription().setExtras(extras);
+        assertNull(TranslationOverlay.plainText(secret));
+        assertNull(TranslationOverlay.plainText(ClipData.newRawUri("", android.net.Uri.parse("content://private"))));
+        assertNull(TranslationOverlay.plainText(null));
+        assertEquals("copied text", TranslationOverlay.plainText(ClipData.newPlainText("", "  copied text  ")));
     }
 
     private AccessibilityNodeInfo node(String text, int x, int y) {
@@ -198,5 +262,193 @@ public class AndroidFlowTest {
             }
         }
         return null;
+    }
+
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void threeExplicitModesAndConfirmationControlsChanges() throws Exception {
+        MainActivity activity = Robolectric.buildActivity(MainActivity.class).setup().get();
+        assertEquals(3, Settings.Mode.values().length);
+        assertEquals(Settings.Mode.COMBINED, Settings.Mode.fromId(4));
+        assertEquals(Settings.Mode.SELECTED, Settings.Mode.fromId(0));
+        assertEquals(Settings.Mode.SELECTED, Settings.Mode.fromId(2));
+        activity.selectMode();
+        Dialog dialog = ShadowDialog.getLatestDialog();
+        View body = renderSheet(dialog, "modes", false);
+        assertNull(find(body, "仅自动"));
+        assertNotNull(find(body, "选中文本翻译"));
+        assertNotNull(find(body, "点选 + 粘贴"));
+        View manual = (View) find(body, "仅手动").getParent().getParent();
+        manual.performClick();
+        assertTrue(manual.isSelected());
+        assertEquals(Settings.Mode.SELECTED, new Settings(activity).mode);
+        find(body, "完成").performClick();
+        assertEquals(Settings.Mode.MANUAL, new Settings(activity).mode);
+
+        android.graphics.drawable.Drawable icon = new Ui(activity).bubble();
+        Bitmap bitmap = Bitmap.createBitmap(156, 156, Bitmap.Config.ARGB_8888);
+        icon.setBounds(0, 0, 156, 156);
+        icon.draw(new Canvas(bitmap));
+        save(bitmap, "floating");
+    }
+
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void combinedPanelShowsBothActionsAndDismissesTouchLayer() throws Exception {
+        MainActivity activity = Robolectric.buildActivity(MainActivity.class).setup().get();
+        new Settings(activity).prefs.edit().putString(Settings.THEME, Settings.Theme.ROSE.name()).commit();
+        Ui ui = new Ui(activity);
+        int[] dismissals = {0};
+        TranslationOverlay overlay = new TranslationOverlay(activity, () -> {});
+        overlay.offerPick(() -> dismissals[0]++);
+        try {
+            org.robolectric.shadows.ShadowWindowManagerImpl manager =
+                    org.robolectric.shadow.api.Shadow.extract(activity.getSystemService(android.view.WindowManager.class));
+            View panel = manager.getViews().stream().filter(v -> find(v, "粘贴") != null)
+                    .findFirst().orElseThrow();
+            int width = ui.dp(292);
+            panel.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(1320, View.MeasureSpec.AT_MOST));
+            panel.layout(0, 0, width, panel.getMeasuredHeight());
+            assertNotNull(find(panel, activity.getString(R.string.overlay_title, "点选文字")));
+            View paste = find(panel, "粘贴");
+            assertTrue(paste.isShown());
+            assertEquals("粘贴翻译", paste.getContentDescription());
+            assertTrue(paste.getHeight() >= ui.dp(48));
+            assertTrue(paste.getWidth() < ui.dp(80));
+            assertTrue(paste.getBackground() instanceof android.graphics.drawable.InsetDrawable);
+            assertTrue(find(panel, "×").getRight() <= panel.getWidth());
+            Bitmap bitmap = Bitmap.createBitmap(width, panel.getHeight(), Bitmap.Config.ARGB_8888);
+            panel.draw(new Canvas(bitmap));
+            save(bitmap, "combined");
+            find(panel, "×").performClick();
+            assertEquals(1, dismissals[0]);
+            overlay.offerPaste("请先复制要翻译的文字。");
+            width = ui.dp(356);
+            panel.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(1320, View.MeasureSpec.AT_MOST));
+            panel.layout(0, 0, width, panel.getMeasuredHeight());
+            assertTrue(paste.isShown());
+            bitmap = Bitmap.createBitmap(width, panel.getHeight(), Bitmap.Config.ARGB_8888);
+            panel.draw(new Canvas(bitmap));
+            save(bitmap, "paste");
+        } finally {
+            overlay.clear();
+        }
+    }
+
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void previewThemeOnlyCommitsOnDone() throws Exception {
+        MainActivity activity = Robolectric.buildActivity(MainActivity.class).setup().get();
+        assertEquals(Settings.Theme.COAST, Settings.Theme.current(activity));
+        Set<Integer> accents = new HashSet<>();
+        for (Settings.Theme theme : Settings.Theme.values()) accents.add(new Ui(activity, theme).accent);
+        assertEquals(6, accents.size());
+        activity.selectTheme();
+        Dialog dialog = ShadowDialog.getLatestDialog();
+        View body = renderSheet(dialog, "themes", false);
+        View purple = (View) find(body, "鸢尾紫").getParent().getParent();
+        purple.performClick();
+        assertTrue(purple.isSelected());
+        assertEquals(Settings.Theme.COAST, Settings.Theme.current(activity));
+        find(body, "×").performClick();
+        assertEquals(Settings.Theme.COAST, Settings.Theme.current(activity));
+        activity.selectTheme();
+        body = ShadowDialog.getLatestDialog().findViewById(android.R.id.content);
+        ((View) find(body, "鸢尾紫").getParent().getParent()).performClick();
+        find(body, "完成").performClick();
+        assertEquals(Settings.Theme.IRIS, Settings.Theme.current(activity));
+        assertEquals(new Ui(activity, Settings.Theme.IRIS).accent, new Ui(activity).accent);
+    }
+
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(application = ServiceFlowTest.RecordingEngine.class)
+    public void trialTranslatesOnDemandAndDropsEditedResult() throws Exception {
+        MainActivity activity = Robolectric.buildActivity(MainActivity.class).setup().get();
+        ServiceFlowTest.RecordingEngine engine = (ServiceFlowTest.RecordingEngine) activity.getApplication();
+        engine.output = "明天有空一起喝杯咖啡吗？";
+        assertTrue(ModelFile.file(activity).createNewFile());
+        try {
+            activity.trial();
+            Dialog dialog = ShadowDialog.getLatestDialog();
+            EditText input = dialog.findViewById(android.R.id.edit);
+            View body = dialog.findViewById(android.R.id.content);
+            assertTrue(engine.requests.isEmpty());
+            find(body, "翻译").performClick();
+            shadowOf(android.os.Looper.getMainLooper()).idle();
+            assertEquals(List.of(activity.getString(R.string.trial_english)), engine.requests);
+            assertNotNull(find(body, engine.output));
+            renderSheet(dialog, "trial", false);
+            assertEquals(View.VISIBLE, find(body, "复制译文").getVisibility());
+            find(body, "复制译文").performClick();
+            assertEquals(engine.output, TranslationOverlay.plainText(
+                    activity.getSystemService(android.content.ClipboardManager.class).getPrimaryClip()));
+            find(body, "清空").performClick();
+            assertEquals(0, input.length());
+            assertNull(find(body, engine.output));
+            assertFalse(find(body, "翻译").isEnabled());
+            input.setText("a".repeat(2001));
+            assertFalse(find(body, "翻译").isEnabled());
+            input.setText("new text");
+            find(body, "翻译").performClick();
+            input.setText("edited before result");
+            shadowOf(android.os.Looper.getMainLooper()).idle();
+            assertNull(find(body, engine.output));
+            engine.success = false;
+            engine.output = "翻译失败，请稍后重试";
+            find(body, "翻译").performClick();
+            shadowOf(android.os.Looper.getMainLooper()).idle();
+            assertNotNull(find(body, engine.output));
+            assertEquals(View.INVISIBLE, find(body, "复制译文").getVisibility());
+            dialog.dismiss();
+        } finally {
+            ModelFile.file(activity).delete();
+        }
+    }
+
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void appSearchAndSelectedFilterPreserveOffscreenChoices() throws Exception {
+        MainActivity activity = Robolectric.buildActivity(MainActivity.class).setup().get();
+        AppPicker picker = new AppPicker(activity, Set.of("sample.chat"));
+        ResolveInfo info = new ResolveInfo();
+        info.activityInfo = activity.getPackageManager().getActivityInfo(activity.getComponentName(), 0);
+        picker.bind(List.of(new AppPicker.App("浏览器", "sample.browser", info),
+                new AppPicker.App("聊天", "sample.chat", info),
+                new AppPicker.App("阅读", "sample.reader", info)));
+        Set<String> result = new HashSet<>();
+        picker.show(result::addAll);
+        Dialog dialog = ShadowDialog.getLatestDialog();
+        View body = renderSheet(dialog, "apps", true);
+        ListView list = dialog.findViewById(android.R.id.list);
+        EditText search = dialog.findViewById(android.R.id.edit);
+        assertEquals("sample.chat", picker.getItem(0).pkg);
+        search.setText("BROWSER");
+        assertEquals(1, list.getCount());
+        list.performItemClick(null, 0, 0);
+        search.setText("阅读");
+        assertEquals("sample.reader", picker.getItem(0).pkg);
+        search.setText("");
+        find(body, activity.getString(R.string.selected_apps_count, 2)).performClick();
+        assertEquals(2, list.getCount());
+        assertTrue(result.isEmpty());
+        find(body, "完成").performClick();
+        assertEquals(Set.of("sample.chat", "sample.browser"), result);
+    }
+
+    private View renderSheet(Dialog dialog, String name, boolean tall) throws Exception {
+        View body = ((ViewGroup) dialog.findViewById(android.R.id.content)).getChildAt(0);
+        body.measure(View.MeasureSpec.makeMeasureSpec(780, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(1320, tall ? View.MeasureSpec.EXACTLY : View.MeasureSpec.AT_MOST));
+        body.layout(0, 0, 780, body.getMeasuredHeight());
+        Bitmap bitmap = Bitmap.createBitmap(780, body.getHeight(), Bitmap.Config.ARGB_8888);
+        body.draw(new Canvas(bitmap));
+        save(bitmap, name);
+        return body;
+    }
+
+    private void save(Bitmap bitmap, String name) throws Exception {
+        File dest = new File("build/reports/" + name + ".png");
+        dest.getParentFile().mkdirs();
+        try (FileOutputStream out = new FileOutputStream(dest)) {
+            assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, out));
+        }
     }
 }

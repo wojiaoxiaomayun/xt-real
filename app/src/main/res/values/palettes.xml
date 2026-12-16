@@ -1,0 +1,59 @@
+<resources>
+    <declare-styleable name="Palette">
+        <attr name="android:colorAccent"/>
+        <attr name="xtDeep" format="color"/>
+        <attr name="xtEnd" format="color"/>
+        <attr name="xtGlow" format="color"/>
+        <attr name="xtTint" format="color"/>
+        <attr name="xtCanvas" format="color"/>
+    </declare-styleable>
+
+    <style name="Coast" parent="AppTheme">
+        <item name="android:colorAccent">#3459CA</item>
+        <item name="xtDeep">#172952</item>
+        <item name="xtEnd">#3068C9</item>
+        <item name="xtGlow">#A1E7FF</item>
+        <item name="xtTint">#E7EFFF</item>
+        <item name="xtCanvas">#F4F6FC</item>
+    </style>
+    <style name="Iris" parent="AppTheme">
+        <item name="android:colorAccent">#6947BB</item>
+        <item name="xtDeep">#352355</item>
+        <item name="xtEnd">#7953BD</item>
+        <item name="xtGlow">#F2CDFF</item>
+        <item name="xtTint">#F0E9FF</item>
+        <item name="xtCanvas">#F8F5FD</item>
+    </style>
+    <style name="Rose" parent="AppTheme">
+        <item name="android:colorAccent">#B13762</item>
+        <item name="xtDeep">#511D42</item>
+        <item name="xtEnd">#BD4760</item>
+        <item name="xtGlow">#FFD5BA</item>
+        <item name="xtTint">#FFE8EF</item>
+        <item name="xtCanvas">#FFF6F7</item>
+    </style>
+    <style name="Amber" parent="AppTheme">
+        <item name="android:colorAccent">#A74B15</item>
+        <item name="xtDeep">#4E261E</item>
+        <item name="xtEnd">#B65724</item>
+        <item name="xtGlow">#FFE2A4</item>
+        <item name="xtTint">#FFEEDB</item>
+        <item name="xtCanvas">#FFF9F2</item>
+    </style>
+    <style name="Lagoon" parent="AppTheme">
+        <item name="android:colorAccent">#066E66</item>
+        <item name="xtDeep">#113640</item>
+        <item name="xtEnd">#087D73</item>
+        <item name="xtGlow">#AEF7D0</item>
+        <item name="xtTint">#DFF5EF</item>
+        <item name="xtCanvas">#F3F8F7</item>
+    </style>
+    <style name="Graphite" parent="AppTheme">
+        <item name="android:colorAccent">#3F4A60</item>
+        <item name="xtDeep">#181F2C</item>
+        <item name="xtEnd">#53637D</item>
+        <item name="xtGlow">#D3E2FF</item>
+        <item name="xtTint">#E8ECF4</item>
+        <item name="xtCanvas">#F5F6F8</item>
+    </style>
+</resources>

@@ -2,17 +2,19 @@
     <string name="app_name">随译</string>
     <string name="language_direction">%1$s　→　%2$s</string>
     <string name="home_status">%1$s　·　%2$s</string>
+    <string name="selected_apps_count">已选&#160;&#160;%1$d</string>
     <string name="overlay_title">随译　·　%1$s</string>
     <string name="trial_english" translatable="false">Are you free for coffee tomorrow?</string>
+    <string name="trial_source">原文　·　%1$s</string>
+    <string name="trial_count">%1$d / %2$d</string>
     <string name="service_name">随译 · 屏幕翻译</string>
-    <string name="service_description">只处理勾选的应用中正在前台显示的那个。选中文字后点「译」可翻译片段，也可长按、三击、点选消息或自动翻译新增文字。跳过密码框和输入框，不截图、不上传、不保存聊天记录。可在随译中暂停。</string>
+    <string name="service_description">只在勾选的前台应用中，按你的操作翻译文字。可以选中文字后点浮钮，或点浮钮后点选消息。仅手动模式还支持长按、三击消息。只在你点「粘贴」时读取一次剪贴板。跳过密码框和输入框，不截图、不上传、不保存聊天记录。可在随译中暂停。</string>
     <style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:fontFamily">sans</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowLightNavigationBar">true</item>
-        <item name="android:statusBarColor">#F3F6F5</item>
-        <item name="android:navigationBarColor">#F3F6F5</item>
-        <item name="android:colorAccent">#08786A</item>
-        <item name="android:windowBackground">#F3F6F5</item>
+        <item name="android:statusBarColor">?attr/xtCanvas</item>
+        <item name="android:navigationBarColor">?attr/xtCanvas</item>
+        <item name="android:windowBackground">?attr/xtCanvas</item>
     </style>
 </resources>

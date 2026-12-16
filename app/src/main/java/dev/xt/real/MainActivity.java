@@ -1,7 +1,5 @@
 package dev.xt.real;
 
-import static dev.xt.real.Ui.*;
-
 import android.accessibilityservice.AccessibilityServiceInfo;
 import android.app.Activity;
 import android.app.AlertDialog;
@@ -9,43 +7,34 @@ import android.content.ActivityNotFoundException;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.content.pm.PackageManager;
-import android.content.pm.ResolveInfo;
 import android.net.Uri;
 import android.os.Bundle;
-import android.view.WindowManager;
 import android.view.accessibility.AccessibilityManager;
-import android.widget.EditText;
-import android.widget.LinearLayout;
-import android.widget.TextView;
 import android.widget.Toast;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
-import java.text.Collator;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Set;
 
 public final class MainActivity extends Activity {
     private static final int IMPORT = 11;
     private static final String DISCLOSURE =
             "开启后，随译会通过无障碍服务读取你选定应用中的可见文字和位置，包括可能含隐私的聊天消息。"
-            + "根据翻译方式，在本机翻译新增、选中或点选的文字，结果显示在浮窗。不会截图、代你操作、保存聊天记录或上传内容。\n\n"
-            + "请只选择愿意共享屏幕文字的应用。你可以在首页暂停，或在系统设置中关闭服务。";
+            + "只有在你主动操作后才读取和翻译文字，结果显示在浮窗。不会截图、代你操作、保存聊天记录或上传内容。\n\n"
+            + "仅在你点「粘贴」后读取一次剪贴板文字。请只选择愿意共享屏幕文字的应用。你可以在首页暂停，或在系统设置中关闭服务。";
     private HomeView home;
     private Engine engine;
-    private Ui ui;
 
     @Override protected void onCreate(Bundle state) {
+        setTheme(Settings.Theme.current(this).style);
         super.onCreate(state);
         engine = (Engine) getApplication();
-        ui = new Ui(this);
         home = new HomeView(this);
     }
 
@@ -107,9 +96,7 @@ public final class MainActivity extends Activity {
             new AlertDialog.Builder(this)
                     .setTitle("开始屏幕翻译？")
                     .setMessage("已选应用　" + String.join("、", labels) + "\n\n" + DISCLOSURE + "\n\n"
-                            + (s.mode == Settings.SELECTED ? "选中一段文字，再点右侧「译」。" : s.mode == Settings.AUTO
-                            ? "进入聊天后等待新消息。"
-                            : "选中文字后点右侧「译」。没有选区时，可再点一条消息，也可长按或三击消息。"))
+                            + s.mode.description + " 读不到文字时，可复制后点「粘贴」。")
                     .setNegativeButton("取消", null)
                     .setPositiveButton("同意并开始", (d, i) -> {
                         s.prefs.edit().putBoolean(Settings.ON, true).apply();
@@ -122,22 +109,20 @@ public final class MainActivity extends Activity {
         }
     }
 
-    void leftOnly(boolean enabled) {
-        new Settings(this).prefs.edit().putBoolean(Settings.LEFT, enabled).apply();
-        refresh();
-    }
-
     void selectMode() {
         Settings s = new Settings(this);
-        String[] options = {"自动 + 手动\n翻译新消息，也可选中文字后点「译」",
-                "仅手动\n长按、三击、点选，或选中后点「译」", "仅自动\n只翻译新增文字，隐藏「译」",
-                "选中文本翻译\n只翻译选中后点「译」的片段，不响应长按和三击"};
-        new AlertDialog.Builder(this).setTitle("翻译方式")
-                .setSingleChoiceItems(options, s.mode, (dialog, index) -> {
-                    s.prefs.edit().putInt(Settings.MODE, index).apply();
-                    dialog.dismiss();
-                    refresh();
-                }).setNegativeButton("取消", null).show();
+        new ChoiceSheet(this, "翻译方式").modes(s.mode, mode -> {
+            if (mode != s.mode) s.prefs.edit().putInt(Settings.MODE, mode.id).apply();
+            refresh();
+        });
+    }
+
+    void selectTheme() {
+        new ThemePicker(this).show(theme -> {
+            if (theme == Settings.Theme.current(this)) return;
+            new Settings(this).prefs.edit().putString(Settings.THEME, theme.name()).apply();
+            recreate();
+        });
     }
 
     void swap() {
@@ -215,46 +200,18 @@ public final class MainActivity extends Activity {
     }
 
     void selectApp() {
-        PackageManager pm = getPackageManager();
-        Intent intent = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
-        List<ResolveInfo> apps = new ArrayList<>();
-        HashMap<String, String> names = new HashMap<>();
-        Set<String> seen = new HashSet<>();
-        seen.add(getPackageName());
-        for (ResolveInfo info : pm.queryIntentActivities(intent, 0)) {
-            String pkg = info.activityInfo.packageName;
-            if (info.activityInfo.exported && seen.add(pkg)) {
-                names.put(pkg, info.loadLabel(pm).toString());
-                apps.add(info);
-            }
-        }
-        if (apps.isEmpty()) { toast("未找到可打开的应用"); return; }
-        Collator collator = Collator.getInstance(Locale.CHINA);
-        apps.sort((a, b) -> collator.compare(names.get(a.activityInfo.packageName), names.get(b.activityInfo.packageName)));
         Settings s = new Settings(this);
-        String[] labels = new String[apps.size()];
-        boolean[] selected = new boolean[apps.size()];
-        for (int i = 0; i < labels.length; i++) {
-            ResolveInfo entry = apps.get(i);
-            String pkg = entry.activityInfo.packageName;
-            labels[i] = names.get(pkg) + "\n" + pkg;
-            selected[i] = s.apps.contains(pkg);
-        }
-        new AlertDialog.Builder(this).setTitle("选择翻译应用 · 可多选")
-                .setMultiChoiceItems(labels, selected, (d, index, on) -> selected[index] = on)
-                .setPositiveButton("确定", (d, index) -> {
-                    Set<String> packages = new HashSet<>();
-                    for (int i = 0; i < selected.length; i++)
-                        if (selected[i]) packages.add(apps.get(i).activityInfo.packageName);
-                    if (!packages.equals(s.apps)) s.prefs.edit().putStringSet(Settings.APPS, packages)
-                            .remove(Settings.APP).putBoolean(Settings.ON, false).apply();
-                    refresh();
-                }).setNegativeButton("取消", null).show();
+        new AppPicker(this, s.apps).show(packages -> {
+            if (!packages.equals(s.apps)) s.prefs.edit().putStringSet(Settings.APPS, packages)
+                    .remove(Settings.APP).putBoolean(Settings.ON, false).apply();
+            refresh();
+        });
     }
 
     void access() {
         new AlertDialog.Builder(this).setTitle("无障碍服务的用途")
-                .setMessage(DISCLOSURE + "\n\n前往「已安装的服务」或「下载的应用」，找到「随译 · 屏幕翻译」。授权后返回首页开始翻译。")
+                .setMessage(DISCLOSURE + "\n\n前往「已安装的服务」或「下载的应用」，找到「"
+                        + getString(R.string.service_name) + "」。授权后返回首页开始翻译。")
                 .setNegativeButton("取消", null)
                 .setPositiveButton("前往设置", (d, i) ->
                         open(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))).show();
@@ -283,47 +240,14 @@ public final class MainActivity extends Activity {
 
     void trial() {
         if (!ModelFile.ready(this)) { modelDialog(); return; }
-        Settings s = new Settings(this);
-        LinearLayout box = ui.box(false);
-        ui.pad(box, 24, 12);
-        EditText input = new EditText(this);
-        input.setHint("输入一条消息");
-        input.setMinLines(2);
-        input.setMaxLines(4);
-        input.setTextSize(16);
-        input.setImportantForAutofill(EditText.IMPORTANT_FOR_AUTOFILL_NO);
-        input.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
-        if (s.sources.isEmpty() || s.sources.contains("eng_Latn")) input.setText(R.string.trial_english);
-        input.setSelectAllOnFocus(true);
-        ui.add(box, input, 0);
-        TextView result = ui.text("", 17, GREEN, true);
-        result.setMaxLines(7);
-        result.setMovementMethod(android.text.method.ScrollingMovementMethod.getInstance());
-        ui.add(box, result, 16);
-        AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle(s.sourceLabel() + "  →  " + Settings.name(s.to))
-                .setView(box).setPositiveButton("翻译", null).setNegativeButton("关闭", null).create();
-        Engine.Job[] task = new Engine.Job[1];
-        dialog.setOnDismissListener(d -> { if (task[0] != null) task[0].cancel(); });
-        dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-        dialog.show();
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
-            String text = input.getText().toString().trim();
-            if (text.isEmpty() || text.length() > 2000) { input.setError("请输入 1 到 2000 个字符"); return; }
-            if (task[0] != null) task[0].cancel();
-            result.setText("正在本机翻译…");
-            task[0] = engine.translate(text, s, (value, done) -> {
-                if (task[0].source != null) dialog.setTitle(Settings.name(task[0].source) + "  →  " + Settings.name(s.to));
-                result.setText(value);
-            });
-        });
+        new TrialSheet(this, engine).show();
     }
 
     void about() {
         new AlertDialog.Builder(this).setTitle("随译  ·  0.3.0")
                 .setMessage(DISCLOSURE + "\n\n仅在内存中短暂保留文字。应用没有网络权限。"
                         + "点击模型页面会交给外部浏览器处理。\n\n"
-                        + "遇到自绘气泡或受保护的界面，可能读不到消息。左右位置只是判断发送方的线索。"
+                        + "遇到自绘气泡或受保护的界面，可能读不到消息。可以先复制文字，再点「粘贴」。"
                         + "\n\nPowered by VoxNexus\nVoxNexus MT Community License 1.0\n"
                         + "Gemma is provided under and subject to the Gemma Terms of Use found at gemma.ai/resources/terms")
                 .setNeutralButton("模型页面", (d, i) -> open(new Intent(Intent.ACTION_VIEW, Uri.parse(ModelFile.URL))))
