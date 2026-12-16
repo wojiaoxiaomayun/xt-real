@@ -1,0 +1,18 @@
+<resources>
+    <string name="app_name">随译</string>
+    <string name="language_direction">%1$s　→　%2$s</string>
+    <string name="home_status">%1$s　·　%2$s</string>
+    <string name="overlay_title">随译　·　%1$s</string>
+    <string name="trial_english" translatable="false">Are you free for coffee tomorrow?</string>
+    <string name="service_name">随译 · 屏幕翻译</string>
+    <string name="service_description">只处理勾选的应用中正在前台显示的那个。选中文字后点「译」可翻译片段，也可长按、三击、点选消息或自动翻译新增文字。跳过密码框和输入框，不截图、不上传、不保存聊天记录。可在随译中暂停。</string>
+    <style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:statusBarColor">#F3F6F5</item>
+        <item name="android:navigationBarColor">#F3F6F5</item>
+        <item name="android:colorAccent">#08786A</item>
+        <item name="android:windowBackground">#F3F6F5</item>
+    </style>
+</resources>
