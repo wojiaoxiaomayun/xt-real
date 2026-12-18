@@ -1,6 +1,7 @@
 package dev.xt.real;
 
 import android.app.Application;
+import android.content.Context;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
@@ -24,26 +25,106 @@ public class Engine extends Application {
     private Job running;
     private boolean detectorReady;
     int progress = -1;
-    String importError;
+    private boolean importFailed;
     Runnable importObserver;
+    final Speech speech = new Speech(this);
+    Speech.Playback speak(String text, VoicePack voice, Speech.Listener listener) {
+        return speech.play(text, voice, listener);
+    }
+    int speechProgress = -1;
+    private int speechError;
+    private VoicePack failedPack;
+    boolean showImportedSpeakers;
+
+    String errorMessage(Context c, boolean reading) {
+        if (!reading) return importFailed ? c.getString(R.string.import_failed, ModelFile.NAME) : null;
+        if (speechError == 0) return null;
+        if (speechError == R.string.pack_failed)
+            return c.getString(speechError, failedPack.label, c.getString(failedPack.language));
+        return c.getString(speechError);
+    }
+    void importSpeakers(java.util.List<Uri> files) {
+        if (speechProgress >= 0) return;
+        speechProgress = 0;
+        speechError = 0;
+        notifyObserver();
+        worker.execute(() -> {
+            try {
+                java.util.List<Speaker> added = Speaker.install(this, files);
+                main.post(() -> {
+                    speechProgress = -1;
+                    showImportedSpeakers = true;
+                    notifyObserver();
+                    android.widget.Toast.makeText(this, AppLanguage.localized(this).getString(R.string.imported_voices, added.size()),
+                            android.widget.Toast.LENGTH_SHORT).show();
+                });
+            } catch (IOException | RuntimeException failure) {
+                main.post(() -> {
+                    speechProgress = -1;
+                    speechError = R.string.voices_failed;
+                    notifyObserver();
+                });
+            }
+        });
+    }
+    void removeVoice(VoicePack voice) {
+        if (speechProgress >= 0) return;
+        speechProgress = 0;
+        speechError = 0;
+        if (VoicePack.current(this) == voice)
+            new Settings(this).prefs.edit().putBoolean(Settings.SPEECH_ON, false).apply();
+        notifyObserver();
+        speech.remove(voice, success -> {
+            speechProgress = -1;
+            speechError = success ? 0 : R.string.delete_failed;
+            notifyObserver();
+        });
+    }
+
+    void installVoice(VoicePack voice, java.util.List<Uri> files) {
+        if (speechProgress >= 0) return;
+        speechProgress = 0;
+        speechError = 0;
+        notifyObserver();
+        worker.execute(() -> {
+            boolean failed = false;
+            try {
+                voice.install(this, files, percent -> main.post(() -> {
+                    speechProgress = percent;
+                    notifyObserver();
+                }));
+            } catch (IOException | RuntimeException failure) {
+                failed = true;
+            }
+            boolean success = !failed;
+            main.post(() -> {
+                speechProgress = -1;
+                failedPack = success ? null : voice;
+                speechError = success ? 0 : R.string.pack_failed;
+                if (success)
+                    new Settings(this).prefs.edit().putString(Settings.VOICE, voice.id).apply();
+                notifyObserver();
+            });
+        });
+    }
 
     void install(Uri uri) {
         if (progress >= 0) return;
-        importError = null;
+        importFailed = false;
         progress = 0;
         notifyObserver();
         worker.execute(() -> {
-            String problem = null;
+            boolean failed = false;
             try (InputStream in = getContentResolver().openInputStream(uri)) {
                 ModelFile.install(in, ModelFile.file(this), ModelFile.SHA256,
                         percent -> main.post(() -> { progress = percent; notifyObserver(); }));
                 closeModel();
             } catch (IOException | RuntimeException e) {
-                problem = "导入失败。请选择完整的 " + ModelFile.NAME + "，并确保手机有至少 400 MB 可用空间。";
+                failed = true;
             }
-            String error = problem;
+            boolean error = failed;
             main.post(() -> {
-                importError = error;
+                importFailed = error;
                 progress = -1;
                 notifyObserver();
             });
@@ -109,6 +190,7 @@ public class Engine extends Application {
 
         void execute(String text, Settings settings) {
             if (cancelled) return;
+            Context labels = AppLanguage.localized(Engine.this);
             if (release != null) release.cancel(false);
             try {
                 source = settings.from;
@@ -116,13 +198,13 @@ public class Engine extends Application {
                     try {
                         source = identify(text, settings);
                     } catch (IOException | RuntimeException | LinkageError e) {
-                        publish("语言识别不可用，请手动指定原文语言", true);
+                        publish(labels.getString(R.string.detection_failed), true);
                         return;
                     }
                     if (cancelled) return;
                     if (source == null || source.equals(settings.to)) {
-                        publish(source == null ? "无法识别或不在所选范围内，请指定原文语言"
-                                : "原文已是" + Settings.name(settings.to), true);
+                        publish(source == null ? labels.getString(R.string.unknown_language)
+                                : labels.getString(R.string.already_target, Settings.name(labels, settings.to)), true);
                         return;
                     }
                 }
@@ -138,15 +220,15 @@ public class Engine extends Application {
                         source, settings.to, this);
                 hasTranslation = (code == 0 || code == -2) && !latest.trim().isEmpty();
                 String output = switch (code) {
-                    case 0 -> latest.trim().isEmpty() ? "没有生成译文" : latest.trim();
-                    case -2 -> latest.trim() + "…（已截断）";
-                    case 4 -> "模型不支持这组语言";
-                    case 5 -> "消息太长，请分段试译";
-                    default -> "翻译失败，请稍后重试";
+                    case 0 -> latest.trim().isEmpty() ? labels.getString(R.string.no_translation) : latest.trim();
+                    case -2 -> latest.trim() + labels.getString(R.string.truncated);
+                    case 4 -> labels.getString(R.string.unsupported_pair);
+                    case 5 -> labels.getString(R.string.message_too_long);
+                    default -> labels.getString(R.string.translation_failed);
                 };
                 publish(output, true);
             } catch (RuntimeException | LinkageError e) {
-                publish("模型加载失败，请检查模型文件和手机可用内存", true);
+                publish(labels.getString(R.string.load_failed), true);
             } finally {
                 synchronized (Engine.this) { running = null; }
                 release = worker.schedule(Engine.this::closeModel, 2, TimeUnit.MINUTES);

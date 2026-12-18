@@ -7,6 +7,13 @@ target_link_directories(xt PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../jniLibs/${AND
 target_link_libraries(xt PRIVATE voxnexus-mt ggml)
 target_link_options(xt PRIVATE "-Wl,-z,max-page-size=16384")
 
+# Speech stays independent of the translation runtime and is loaded on demand.
+add_library(xtspeech SHARED phonon.c)
+target_compile_options(xtspeech PRIVATE -Wall -Wextra -Werror)
+target_link_directories(xtspeech PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../jniLibs/${ANDROID_ABI}")
+target_link_libraries(xtspeech PRIVATE ptts_ffi)
+target_link_options(xtspeech PRIVATE "-Wl,-z,max-page-size=16384")
+
 # Standalone fastText inference, no C++ objects shared with the MT engine.
 file(GLOB LID_SOURCES CONFIGURE_DEPENDS "fasttext/*.cc")
 add_library(xtlid SHARED language_id.cpp ${LID_SOURCES})

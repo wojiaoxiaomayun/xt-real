@@ -1,14 +1,322 @@
 <resources>
-    <string name="app_name">随译</string>
-    <string name="language_direction">%1$s　→　%2$s</string>
-    <string name="home_status">%1$s　·　%2$s</string>
-    <string name="selected_apps_count">已选&#160;&#160;%1$d</string>
-    <string name="overlay_title">随译　·　%1$s</string>
-    <string name="trial_english" translatable="false">Are you free for coffee tomorrow?</string>
-    <string name="trial_source">原文　·　%1$s</string>
+    <string name="app_name">@string/app_title</string>
+    <string name="app_title">XtReal</string>
+    <string name="service_name">XtReal · Translate and read aloud</string>
+    <string name="service_description">Translate or read visible text in the apps you choose, only when you ask. XtReal reads the clipboard once when you tap Paste. It skips passwords and input fields and never captures screenshots, saves chats or uploads content. Pause either feature in XtReal.</string>
+    <string name="app_language">App language</string>
+    <string name="app_language_tag">en</string>
+    <string name="language_direction">%1$s → %2$s</string>
+    <string name="home_status">%1$s · %2$s</string>
+    <string name="selected_apps_count">Selected (%1$d)</string>
+    <string name="overlay_title">XtReal · %1$s</string>
+    <string name="trial_source">From · %1$s</string>
+    <string name="trial_target">To · %1$s</string>
     <string name="trial_count">%1$d / %2$d</string>
-    <string name="service_name">随译 · 屏幕翻译</string>
-    <string name="service_description">只在勾选的前台应用中，按你的操作翻译文字。可以选中文字后点浮钮，或点浮钮后点选消息。仅手动模式还支持长按、三击消息。只在你点「粘贴」时读取一次剪贴板。跳过密码框和输入框，不截图、不上传、不保存聊天记录。可在随译中暂停。</string>
+    <string name="close">Close</string>
+    <string name="done">Done</string>
+    <string name="cancel">Cancel</string>
+    <string name="ok">OK</string>
+    <string name="clear">Clear</string>
+    <string name="delete">Delete</string>
+    <string name="translate_tab">Translate</string>
+    <string name="speech_tab">Read aloud</string>
+    <string name="settings_tab">Settings</string>
+    <string name="privacy">Privacy &amp; licenses</string>
+    <string name="service_appearance">Service &amp; appearance</string>
+    <string name="accessibility">Accessibility service</string>
+    <string name="theme">Color theme</string>
+    <string name="coast">Coast</string>
+    <string name="iris">Iris</string>
+    <string name="rose">Rose</string>
+    <string name="amber">Amber</string>
+    <string name="lagoon">Lagoon</string>
+    <string name="graphite">Graphite</string>
+    <string name="overlay_preview">Overlay preview</string>
+    <string name="theme_sample">Coffee tomorrow?</string>
+    <string name="reading_language">Reading language</string>
+    <string name="source">From</string>
+    <string name="target">Translation</string>
+    <string name="target_caption">To</string>
+    <string name="swap">Swap languages</string>
+    <string name="screen_speech">Screen reading</string>
+    <string name="screen_translation">Screen translation</string>
+    <string name="try_speech">Try reading</string>
+    <string name="try_translation">Try translation</string>
+    <string name="speech_model">Speech model</string>
+    <string name="offline_model">Offline model</string>
+    <string name="speaker">Voice</string>
+    <string name="rate">Speed</string>
+    <string name="reading_apps">Reading apps</string>
+    <string name="translation_apps">Translation apps</string>
+    <string name="reading_mode">Reading mode</string>
+    <string name="translation_mode">Translation mode</string>
+    <string name="speech_note">On device · No text or audio saved</string>
+    <string name="translation_note">On device · No chat history saved</string>
+    <string name="access_on">Enabled</string>
+    <string name="authorize">Enable in system settings</string>
+    <string name="processing_files">Processing files…</string>
+    <string name="model_pending">%1$s · Import required</string>
+    <string name="importing_progress">Importing and verifying · %1$d%%</string>
+    <string name="model_verified">VoxNexus-MT 0.6B · Verified</string>
+    <string name="model_missing">VoxNexus-MT 0.6B · Import required</string>
+    <string name="active">● On</string>
+    <string name="inactive">○ Off</string>
+    <string name="pause_reading">Pause reading</string>
+    <string name="pause_translation">Pause translation</string>
+    <string name="processing_progress">Processing · %1$d%%</string>
+    <string name="import_speech">Import %1$s model</string>
+    <string name="import_translation">Import translation model</string>
+    <string name="enable_access">Enable accessibility service</string>
+    <plurals name="start_read_many">
+        <item quantity="one">Start reading · %1$d app</item>
+        <item quantity="other">Start reading · %1$d apps</item>
+    </plurals>
+    <plurals name="start_translate_many">
+        <item quantity="one">Start translating · %1$d app</item>
+        <item quantity="other">Start translating · %1$d apps</item>
+    </plurals>
+    <string name="start_read_one">Start reading in %1$s</string>
+    <string name="start_translate_one">Start translating in %1$s</string>
+    <string name="choose_read_apps">Choose reading apps</string>
+    <string name="choose_translate_apps">Choose translation apps</string>
+    <string name="read_list_note">After changing this list, restart reading. Translation stays as it is.</string>
+    <string name="translate_list_note">After changing this list, restart translation. Reading stays as it is.</string>
+    <string name="search_apps">Search by app or package name</string>
+    <string name="clear_search">Clear search</string>
+    <string name="all_apps">All apps</string>
+    <string name="loading_apps">Loading apps…</string>
+    <string name="no_matches">No matching apps</string>
+    <string name="no_selected">No apps selected</string>
+    <string name="no_apps">No apps available</string>
+    <string name="select_apps">Choose one or more apps</string>
+    <plurals name="app_summary">
+        <item quantity="one">%1$s · %3$d app</item>
+        <item quantity="other">%1$s, %2$s · %3$d apps</item>
+    </plurals>
+    <string name="list_separator">,&#160;</string>
+    <string name="app_missing">App unavailable. Choose another app.</string>
+    <string name="manual">Manual</string>
+    <string name="selected">Translate selection</string>
+    <string name="combined">Tap or paste</string>
+    <string name="manual_hint">Tap, hold or triple-tap a message</string>
+    <string name="selected_hint">Select text, then tap the bubble</string>
+    <string name="combined_hint">Tap a message or paste text</string>
+    <string name="manual_description">Use the bubble to pick a message, or hold or triple-tap it.</string>
+    <string name="selected_description">Select text, then tap the translation bubble.</string>
+    <string name="combined_description">Tap the bubble, then tap text or choose Paste.</string>
+    <string name="tap_read">Tap to read</string>
+    <string name="selection_read">Read selection</string>
+    <string name="tap_read_hint">Tap the speaker, then tap text</string>
+    <string name="selection_read_hint">Select text, then tap the speaker</string>
+    <string name="combined_read_hint">Tap text or paste to read</string>
+    <string name="tap_read_description">Tap the speaker, then tap the text to read.</string>
+    <string name="selection_read_description">Select text, then tap the speaker.</string>
+    <string name="combined_read_description">Tap the speaker, then tap text or choose Paste.</string>
+    <string name="source_auto">Detect language</string>
+    <string name="source_count">Auto · %1$d</string>
+    <string name="swap_target">Translate into which language after swapping?</string>
+    <string name="target_language">Target language</string>
+    <string name="all_languages">Detect from all supported languages</string>
+    <string name="source_languages">Source languages · Select several to detect</string>
+    <string name="source_required">Choose a source language or automatic detection</string>
+    <string name="start_read_prompt">Start reading in %1$s?</string>
+    <string name="start_translate_prompt">Start screen translation?</string>
+    <string name="selected_app_list">Selected apps · %1$s</string>
+    <string name="stop_instructions">Tap Stop to end playback.</string>
+    <string name="paste_instructions">If text is unavailable, copy it and tap Paste.</string>
+    <string name="agree">Agree and start</string>
+    <string name="open_first">Which app should open first?</string>
+    <string name="open_later">Later</string>
+    <string name="access_purpose">How XtReal uses accessibility</string>
+    <string name="open_settings">Open settings</string>
+    <string name="access_steps">Find “%1$s” under Installed services or Downloaded apps. Enable it, then return to XtReal to start translating or reading.</string>
+    <string name="disclosure">XtReal uses accessibility to read visible text and its location in the apps you choose. This can include private messages. It translates or reads text aloud only when you ask. Audio plays through your current media output.\n\nXtReal never takes screenshots, acts on your behalf, saves chats or uploads content. Your own screenshots, recordings and screen shares may include original text and translations.\n\nXtReal reads the clipboard once when you tap Paste. Choose only apps whose text you want to share. Pause either feature in XtReal or disable the service in system settings.</string>
+    <string name="model_busy">Processing the model…</string>
+    <string name="model_import_busy">Importing the model…</string>
+    <string name="import_vox">Import VoxNexus-MT 0.6B</string>
+    <string name="model_instructions">Sign in to Hugging Face in your browser and review the model terms. After accepting, open Files and download\n\n%1$s\n\nThe file is about 346 MiB. Return here to select it. XtReal verifies and stores a private copy.</string>
+    <string name="model_page">Model page</string>
+    <string name="choose_file">Choose file</string>
+    <string name="no_picker">No file picker available</string>
+    <string name="local_model_only">Choose a local model file</string>
+    <string name="about_title">XtReal · 0.3.0</string>
+    <string name="about_details">Text stays in memory briefly. XtReal has no internet permission. Model links open in your browser.\n\nSome custom or protected screens hide text. Copy the text and tap Paste if needed.\n\nGradium Phonon · 31M (Apache 2.0) / 40M (CC BY-NC 4.0)\nImport speech models separately. Speech is generated on your phone. XtReal saves no recordings.</string>
+    <string name="licenses">Open source licenses</string>
+    <string name="license_error">Unable to read license files</string>
+    <string name="open_failed">Unable to open. Check system settings or the installed app.</string>
+    <string name="bubble_speech">Read text aloud</string>
+    <string name="bubble_translation">Translate a message</string>
+    <string name="overlay_unavailable">Overlay unavailable. Re-enable the accessibility service.</string>
+    <string name="pick_speech">Tap text to read · Cancel ×</string>
+    <string name="pick_translation">Tap text to translate · Cancel ×</string>
+    <string name="stop">Stop</string>
+    <string name="stop_speech">Stop reading</string>
+    <string name="close_overlay">Close overlay</string>
+    <string name="paste">Paste</string>
+    <string name="paste_translate">Paste to translate</string>
+    <string name="paste_read">Paste to read</string>
+    <string name="pick_text">Pick text</string>
+    <string name="translating">Translating…</string>
+    <string name="manual_translation">Manual translation</string>
+    <string name="read_language">Read %1$s</string>
+    <string name="synthesizing">Preparing speech…</string>
+    <string name="pasting">Pasting…</string>
+    <string name="copy_read">Copy the text to read first.</string>
+    <string name="copy_translate">Copy the text to translate first.</string>
+    <string name="selection_unavailable">Selection unavailable. Copy the selected text.</string>
+    <string name="message_unavailable">Message unavailable. Copy the message text.</string>
+    <string name="pick_retry">Tap the middle of the text, or copy it first.</string>
+    <string name="paste_too_long">Text too long. Copy a shorter passage.</string>
+    <string name="paste_empty">No plain text to paste. Copy text and try again.</string>
+    <string name="on_device">Translating on device…</string>
+    <string name="need_model">Import a translation model in XtReal first.</string>
+    <string name="selection_too_long">Select a shorter passage to translate.</string>
+    <string name="translate_hint">Type or paste text</string>
+    <string name="copy_result">Copy translation</string>
+    <string name="text_too_long">Text too long. Translate a shorter passage.</string>
+    <string name="result_hint">Your translation will appear here</string>
+    <string name="translate_again">Translate again</string>
+    <string name="copied">Copied</string>
+    <string name="read_hint">Type or paste text in %1$s</string>
+    <string name="speech_too_long">Text too long. Read a shorter passage.</string>
+    <string name="media_output">Plays through the current audio device</string>
+    <string name="stopped">Stopped</string>
+    <string name="read_again">Read again</string>
+    <string name="start_reading">Start reading</string>
+    <string name="language_pack">Language packs</string>
+    <string name="choose_english">Choose English model</string>
+    <string name="switch_language">Switch to %1$s</string>
+    <string name="import_pack">Import %1$s pack</string>
+    <string name="in_use">Active</string>
+    <string name="imported">Imported</string>
+    <string name="missing_full">40M · Import required</string>
+    <string name="voice_title">Speech model · %1$s</string>
+    <string name="imported_model">Imported · %1$s</string>
+    <string name="model_files">View model files ↗</string>
+    <string name="remove_model">Delete model</string>
+    <string name="light_license">31M uses the Apache 2.0 license.</string>
+    <string name="full_license">40M requires access on Hugging Face and is for noncommercial use only.</string>
+    <string name="speech_ready">The %1$s model is ready for offline reading.</string>
+    <string name="pack_instructions">Choose the %1$s ZIP or select all four files together.\n\nconfig.json, tokenizer.json,\nmodel.q8.gguf, default-voice.safetensors</string>
+    <string name="use_model">Use this model</string>
+    <string name="choose_local">Choose local files</string>
+    <string name="delete_prompt">Delete %2$s for %1$s?</string>
+    <string name="delete_explanation">Only the installed copy of this pack will be deleted. Your downloads and translation model will stay on your phone.</string>
+    <string name="light_size">About 62 MiB · Public</string>
+    <string name="full_size">About 72 MiB · Approval required</string>
+    <string name="reading_speed">Reading speed</string>
+    <string name="choose_speaker">Choose voice</string>
+    <string name="speed_help">0.5× to 2.0× · Applies to previews and the speaker</string>
+    <string name="speaker_help">Showing %1$s voices. Import a ZIP or .safetensors file.</string>
+    <string name="import_speakers">Import voices</string>
+    <string name="speaker_site">Voice library ↗</string>
+    <string name="preview_voice">Preview · %1$s · %2$s</string>
+    <string name="need_pack">Import the %1$s pack first</string>
+    <string name="stop_preview">Stop preview</string>
+    <string name="default_voice">Default</string>
+    <string name="included_voice">Included</string>
+    <string name="female">Female</string>
+    <string name="male">Male</string>
+    <string name="accent_us">US</string>
+    <string name="accent_uk">UK</string>
+    <string name="accent_mx">Mexico</string>
+    <string name="accent_es">Spain</string>
+    <string name="voice_load_failed">Cannot load speech. Check the pack and voice.</string>
+    <string name="in_call">Reading is unavailable during a call or recording</string>
+    <string name="no_audio">Audio device unavailable</string>
+    <string name="speech_failed">Speech failed. Try a shorter passage.</string>
+    <string name="read_done">Reading complete</string>
+    <string name="no_speech">No speech generated. Check the text.</string>
+    <string name="audio_failed">Speech failed. Check the model and audio device.</string>
+    <string name="reading">Reading…</string>
+    <string name="imported_voices">Voices imported · %1$d</string>
+    <string name="voices_failed">Import failed. Choose official voice files or a voice ZIP.</string>
+    <string name="delete_failed">Unable to delete the model. Try again later.</string>
+    <string name="pack_failed">Could not import %1$s for %2$s. Check the files and available storage.</string>
+    <string name="import_failed">Import failed. Choose the complete %1$s file and free at least 400 MB.</string>
+    <string name="detection_failed">Detection unavailable. Select a source language.</string>
+    <string name="unknown_language">No matching language detected. Select a source language.</string>
+    <string name="already_target">The original is already in %1$s</string>
+    <string name="no_translation">No translation generated</string>
+    <string name="truncated">… (truncated)</string>
+    <string name="unsupported_pair">This language pair is unsupported</string>
+    <string name="message_too_long">Message too long. Translate a shorter passage.</string>
+    <string name="translation_failed">Translation failed. Try again later.</string>
+    <string name="load_failed">Cannot load the model. Check the file and available memory.</string>
+    <string name="lang_en">English</string>
+    <string name="lang_zh_hans">Simplified Chinese</string>
+    <string name="lang_zh_hant">Traditional Chinese</string>
+    <string name="lang_ja">Japanese</string>
+    <string name="lang_ko">Korean</string>
+    <string name="lang_fr">French</string>
+    <string name="lang_de">German</string>
+    <string name="lang_es">Spanish</string>
+    <string name="lang_ru">Russian</string>
+    <string name="lang_pt">Portuguese</string>
+    <string name="lang_it">Italian</string>
+    <string name="lang_th">Thai</string>
+    <string name="lang_vi">Vietnamese</string>
+    <string name="lang_id">Indonesian</string>
+    <string name="lang_ms">Malay</string>
+    <string name="lang_tl">Filipino</string>
+    <string name="lang_hi">Hindi</string>
+    <string name="lang_ar">Arabic</string>
+    <string name="lang_bn">Bengali</string>
+    <string name="lang_ur">Urdu</string>
+    <string name="lang_mr">Marathi</string>
+    <string name="lang_te">Telugu</string>
+    <string name="lang_tr">Turkish</string>
+    <string name="lang_ta">Tamil</string>
+    <string name="lang_fa">Persian</string>
+    <string name="lang_gu">Gujarati</string>
+    <string name="lang_pl">Polish</string>
+    <string name="lang_my">Burmese</string>
+    <string name="lang_uk">Ukrainian</string>
+    <string name="lang_nl">Dutch</string>
+    <string name="lang_km">Khmer</string>
+    <string name="lang_cs">Czech</string>
+    <string name="lang_he">Hebrew</string>
+    <string name="lang_sv">Swedish</string>
+    <string name="lang_no">Norwegian</string>
+    <string name="lang_fi">Finnish</string>
+    <string name="trial_english" translatable="false">Are you free for coffee tomorrow?</string>
+    <string name="language_zh" translatable="false">简体中文</string>
+    <string name="language_en" translatable="false">English</string>
+    <string-array name="language_names" translatable="false">
+        <item>@string/lang_en</item>
+        <item>@string/lang_zh_hans</item>
+        <item>@string/lang_zh_hant</item>
+        <item>@string/lang_ja</item>
+        <item>@string/lang_ko</item>
+        <item>@string/lang_fr</item>
+        <item>@string/lang_de</item>
+        <item>@string/lang_es</item>
+        <item>@string/lang_ru</item>
+        <item>@string/lang_pt</item>
+        <item>@string/lang_it</item>
+        <item>@string/lang_th</item>
+        <item>@string/lang_vi</item>
+        <item>@string/lang_id</item>
+        <item>@string/lang_ms</item>
+        <item>@string/lang_tl</item>
+        <item>@string/lang_hi</item>
+        <item>@string/lang_ar</item>
+        <item>@string/lang_bn</item>
+        <item>@string/lang_ur</item>
+        <item>@string/lang_mr</item>
+        <item>@string/lang_te</item>
+        <item>@string/lang_tr</item>
+        <item>@string/lang_ta</item>
+        <item>@string/lang_fa</item>
+        <item>@string/lang_gu</item>
+        <item>@string/lang_pl</item>
+        <item>@string/lang_my</item>
+        <item>@string/lang_uk</item>
+        <item>@string/lang_nl</item>
+        <item>@string/lang_km</item>
+        <item>@string/lang_cs</item>
+        <item>@string/lang_he</item>
+    </string-array>
     <style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:fontFamily">sans</item>
         <item name="android:windowLightStatusBar">true</item>

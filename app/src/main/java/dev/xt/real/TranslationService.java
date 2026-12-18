@@ -8,6 +8,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
+import android.content.res.Configuration;
 import android.graphics.Rect;
 import android.os.Build;
 import android.os.Handler;
@@ -17,6 +18,7 @@ import android.os.SystemClock;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -27,11 +29,16 @@ public class TranslationService extends AccessibilityService
     private TranslationOverlay overlay;
     private ManualOverlay manual;
     private Settings.Theme theme;
+    private String language;
+    private Context labels;
     private final TripleTap taps = new TripleTap();
     private int requestId;
     private long popupUntil;
     private Engine.Job job;
+    private Speech.Playback playback;
+    private boolean speechRequest;
     private Settings settings;
+    private Set<String> activeApps;
     private String sessionPackage = "";
     private static final int GESTURE = -1, SELECTED_TEXT = -2;
     private int window = -1;
@@ -55,25 +62,35 @@ public class TranslationService extends AccessibilityService
         if (connected) configure();
     }
 
+    @Override public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        if (connected && !AppLanguage.current(AppLanguage.localized(this)).equals(language)) configure();
+    }
+
     private void configure() {
         reset();
         sessionPackage = "";
         settings = new Settings(this);
+        activeApps = settings.activeApps();
         Settings.Theme current = Settings.Theme.current(this);
-        if (theme != current) {
+        labels = AppLanguage.localized(this);
+        String currentLanguage = AppLanguage.current(labels);
+        if (theme != current || !currentLanguage.equals(language)) {
             theme = current;
-            manual = new ManualOverlay(this, this);
-            overlay = new TranslationOverlay(this, this::paste);
+            language = currentLanguage;
+            manual = new ManualOverlay(labels, this);
+            overlay = new TranslationOverlay(labels, this::paste);
         }
         AccessibilityServiceInfo info = getServiceInfo();
         if (info == null) return;
-        info.packageNames = settings.enabled ? settings.apps.toArray(new String[0]) : new String[]{getPackageName()};
-        info.eventTypes = settings.enabled ? AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
+        info.packageNames = settings.active() ? activeApps.toArray(new String[0]) : new String[]{getPackageName()};
+        info.eventTypes = settings.active() ? AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
                 | AccessibilityEvent.TYPE_VIEW_SCROLLED | AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED : 0;
-        if (settings.enabled) {
-            if (settings.gestures())
+        if (settings.active()) {
+            if (settings.enabled && settings.gestures())
                 info.eventTypes |= AccessibilityEvent.TYPE_VIEW_CLICKED | AccessibilityEvent.TYPE_VIEW_LONG_CLICKED;
-            else if (settings.mode == Settings.Mode.SELECTED)
+            if ((settings.enabled && settings.mode == Settings.Mode.SELECTED)
+                    || (settings.speechEnabled && settings.speechMode == Settings.Mode.SELECTED))
                 info.eventTypes |= AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED;
             info.flags |= AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS;
         } else {
@@ -82,15 +99,15 @@ public class TranslationService extends AccessibilityService
         info.notificationTimeout = 0; // Keep individual clicks for triple tap.
         setServiceInfo(info);
         // Launching a chat that's already open can produce no content-change event.
-        if (settings.enabled) main.postDelayed(checkLaunch, 900);
+        if (settings.active()) main.postDelayed(checkLaunch, 900);
     }
 
     private final Runnable checkLaunch = () -> {
-        if (window != -1 || !connected || !settings.enabled || locked()) return;
+        if (window != -1 || !connected || !settings.active() || locked()) return;
         AccessibilityNodeInfo root = getRootInActiveWindow();
         if (root == null) return;
         try {
-            if (root.getPackageName() != null && settings.apps.contains(root.getPackageName().toString())) {
+            if (root.getPackageName() != null && activeApps.contains(root.getPackageName().toString())) {
                 sessionPackage = root.getPackageName().toString();
                 schedule(0);
             }
@@ -98,9 +115,9 @@ public class TranslationService extends AccessibilityService
     };
 
     @Override public void onAccessibilityEvent(AccessibilityEvent event) {
-        if (!connected || !settings.enabled || event.getPackageName() == null) return;
+        if (!connected || !settings.active() || event.getPackageName() == null) return;
         String pkg = event.getPackageName().toString();
-        if (!settings.apps.contains(pkg)) return;
+        if (!activeApps.contains(pkg)) return;
         if (!sessionPackage.equals(pkg)) {
             // Window IDs can be recycled, so package changes always invalidate in-flight work.
             if (activeWindow(pkg) < 0) return;
@@ -109,7 +126,8 @@ public class TranslationService extends AccessibilityService
         }
         int type = event.getEventType();
         if (type == AccessibilityEvent.TYPE_VIEW_CLICKED || type == AccessibilityEvent.TYPE_VIEW_LONG_CLICKED) {
-            if (settings.gestures() && !locked() && !manual.picking() && !overlay.pasting()) gesture(event);
+            if (settings.allows(pkg, false) && settings.gestures() && !locked()
+                    && !manual.picking() && !overlay.pasting() && playback == null) gesture(event);
             return;
         }
         if (type == AccessibilityEvent.TYPE_VIEW_SCROLLED || type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED)
@@ -145,18 +163,29 @@ public class TranslationService extends AccessibilityService
         if (window != origin) enter(origin);
         // A long press can briefly open WeChat's own context menu in a new window.
         if (hold) popupUntil = SystemClock.uptimeMillis() + 2500;
+        speechRequest = false;
         readSelection(source, GESTURE, -1);
     }
 
     @Override public void onStartPicking() {
-        if (overlay.pasting() || activeWindow() != window || window < 0) return;
+        startPicking(false);
+    }
+
+    @Override public void onStartSpeaking() {
+        startPicking(true);
+    }
+
+    private void startPicking(boolean speech) {
+        if (!settings.allows(sessionPackage, speech) || overlay.pasting() || window < 0 || activeWindow() != window) return;
+        speechRequest = speech;
         popupUntil = 0;
         taps.clear();
-        if (settings.canPick()) {
+        Settings.Mode mode = settings.mode(speech);
+        if (mode != Settings.Mode.SELECTED) {
             cancelTranslation();
-            boolean combined = settings.mode == Settings.Mode.COMBINED;
-            manual.showPicker(combined);
-            if (combined && manual.picking()) overlay.offerPick(manual::dismiss);
+            boolean combined = mode == Settings.Mode.COMBINED;
+            manual.showPicker(combined, speech);
+            if (combined && manual.picking()) overlay.offerPick(manual::dismiss, speech);
         } else readSelection(null, SELECTED_TEXT, -1);
     }
 
@@ -166,7 +195,8 @@ public class TranslationService extends AccessibilityService
         overlay.clear();
         int request = requestId;
         main.postDelayed(() -> {
-            if (request == requestId && stillActive() && settings.canPick())
+            if (request == requestId && stillActive() && settings.allows(sessionPackage, speechRequest)
+                    && settings.mode(speechRequest) != Settings.Mode.SELECTED)
                 readSelection(null, screenX, screenY);
         }, 75);
     }
@@ -179,7 +209,7 @@ public class TranslationService extends AccessibilityService
     private void readTarget(AccessibilityNodeInfo source, int x, int y, int id, boolean retry) {
         int expectedWindow = window;
         String pkg = sessionPackage;
-        boolean preferRange = settings.mode == Settings.Mode.COMBINED;
+        boolean preferRange = settings.mode(speechRequest) == Settings.Mode.COMBINED;
         submitScan(() -> {
             AccessibilityNodeInfo node = source;
             String value = null;
@@ -219,29 +249,29 @@ public class TranslationService extends AccessibilityService
                 }
                 if (!stillActive()) { reset(); return; }
                 if (text == null) {
-                    String reason = emptyWindow ? "请先复制要翻译的文字。"
-                            : x == SELECTED_TEXT ? "未读到选区，请复制选中的文字。"
-                            : x == GESTURE ? "未读到这条消息，请复制消息文字。"
-                            : "请点文字中央重试，或先复制文字。";
-                    overlay.offerPaste(reason);
-                } else translate(text);
+                    String reason = emptyWindow ? (speechRequest ? labels.getString(R.string.copy_read) : labels.getString(R.string.copy_translate))
+                            : x == SELECTED_TEXT ? labels.getString(R.string.selection_unavailable)
+                            : x == GESTURE ? labels.getString(R.string.message_unavailable)
+                            : labels.getString(R.string.pick_retry);
+                    overlay.offerPaste(reason, speechRequest);
+                } else process(text);
             });
         });
     }
 
     private void paste() {
         if (overlay.pasting()) return;
-        if (!stillActive()) { reset(); return; }
+        if (!settings.allows(sessionPackage, speechRequest) || !stillActive()) { reset(); return; }
         popupUntil = 0;
         cancelWork();
         overlay.requestPaste(text -> {
             if (!stillActive()) { reset(); return; }
             if (text == null || text.isEmpty() || text.length() > 2000) {
                 overlay.offerPaste(text != null && text.length() > 2000
-                        ? "文字太长，请分段复制。" : "没有可粘贴的普通文字，请复制后重试。");
+                        ? labels.getString(R.string.paste_too_long) : labels.getString(R.string.paste_empty), speechRequest);
                 return;
             }
-            translate(text);
+            process(text);
         });
     }
 
@@ -267,7 +297,7 @@ public class TranslationService extends AccessibilityService
     private void enter(int id) {
         reset();
         window = id;
-        manual.show();
+        manual.show(settings.allows(sessionPackage, false), settings.allows(sessionPackage, true));
         main.postDelayed(guard, 450);
     }
 
@@ -276,7 +306,7 @@ public class TranslationService extends AccessibilityService
     private int activeWindow() { return activeWindow(sessionPackage); }
 
     private int activeWindow(String pkg) {
-        if (!connected || !settings.enabled || locked()) return -1;
+        if (!connected || !activeApps.contains(pkg) || locked()) return -1;
         AccessibilityNodeInfo root = null;
         try {
             root = getRootInActiveWindow();
@@ -301,13 +331,25 @@ public class TranslationService extends AccessibilityService
         }
     };
 
-    private void translate(String message) {
-        String target = "  →  " + Settings.name(settings.to);
-        overlay.begin(settings.sourceLabel() + target);
+    private void process(String message) {
+        if (!settings.allows(sessionPackage, speechRequest)) return;
+        if (speechRequest) {
+            if (!overlay.beginSpeech(this::stopSpeech)) return;
+            int request = requestId;
+            playback = ((Engine)getApplication()).speak(message, settings.voice, (status, done) -> {
+                if (requestId != request || playback == null) return;
+                if (!stillActive()) { reset(); return; }
+                overlay.speechStatus(labels.getString(status), done);
+                if (done) playback = null;
+            });
+            return;
+        }
+        String target = "  →  " + Settings.name(labels, settings.to);
+        overlay.begin(settings.sourceLabel(labels) + target);
         job = ((Engine)getApplication()).translate(message, settings, (text, done) -> {
             if (!stillActive()) { reset(); return; }
             if (Settings.DETECT.equals(settings.from) && job.source != null)
-                overlay.setDirection(Settings.name(job.source) + target);
+                overlay.setDirection(Settings.name(labels, job.source) + target);
             overlay.show(text, done);
             if (done) job = null;
         });
@@ -320,8 +362,14 @@ public class TranslationService extends AccessibilityService
 
     private void cancelWork() {
         requestId++;
+        stopSpeech();
         if (job != null) job.cancel();
         job = null;
+    }
+
+    private void stopSpeech() {
+        if (playback != null) playback.cancel();
+        playback = null;
     }
 
     private void reset() {
@@ -349,7 +397,7 @@ public class TranslationService extends AccessibilityService
         settings.prefs.unregisterOnSharedPreferenceChangeListener(this);
         unregisterReceiver(screenOff);
         reset();
-        settings.prefs.edit().putBoolean(Settings.ON, false).apply();
+        settings.prefs.edit().putBoolean(Settings.ON, false).putBoolean(Settings.SPEECH_ON, false).apply();
     }
 
     @Override public void onDestroy() {

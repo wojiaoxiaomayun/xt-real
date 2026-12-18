@@ -11,14 +11,16 @@ final class Settings {
     static final String APP = "app", ON = "on", FROM = "from", TO = "to";
     static final String MODE = "mode", APPS = "apps", SOURCES = "sources", DETECT = "auto";
     static final String THEME = "theme";
+    static final String VOICE = "voice", SPEECH_ON = "speech_on";
+    static final String SPEECH_APPS = "speech_apps", SPEECH_MODE = "speech_mode";
     enum Theme {
-        COAST("海岸蓝", R.style.Coast), IRIS("鸢尾紫", R.style.Iris),
-        ROSE("蔷薇粉", R.style.Rose), AMBER("琥珀橙", R.style.Amber),
-        LAGOON("松石青", R.style.Lagoon), GRAPHITE("石墨灰", R.style.Graphite);
+        COAST(R.string.coast, R.style.Coast), IRIS(R.string.iris, R.style.Iris),
+        ROSE(R.string.rose, R.style.Rose), AMBER(R.string.amber, R.style.Amber),
+        LAGOON(R.string.lagoon, R.style.Lagoon), GRAPHITE(R.string.graphite, R.style.Graphite);
 
-        final String label;
+        final int label;
         final int style;
-        Theme(String label, int style) {
+        Theme(int label, int style) {
             this.label = label;
             this.style = style;
         }
@@ -30,16 +32,16 @@ final class Settings {
     }
 
     enum Mode {
-        MANUAL(1, "仅手动", "点选、长按或三击消息",
-                "用浮钮点选消息，或长按、三击消息。", R.drawable.ic_touch),
-        SELECTED(3, "选中文本翻译", "选中文字后点悬浮按钮",
-                "选中一段文字，再点悬浮按钮。", R.drawable.ic_selection),
-        COMBINED(4, "点选 + 粘贴", "点选消息或粘贴翻译",
-                "点浮钮后，直接点文字或点「粘贴」。", R.drawable.ic_paste);
+        MANUAL(1, R.string.manual, R.string.manual_hint,
+                R.string.manual_description, R.drawable.ic_touch),
+        SELECTED(3, R.string.selected, R.string.selected_hint,
+                R.string.selected_description, R.drawable.ic_selection),
+        COMBINED(4, R.string.combined, R.string.combined_hint,
+                R.string.combined_description, R.drawable.ic_paste);
 
         final int id, icon;
-        final String label, hint, description;
-        Mode(int id, String label, String hint, String description, int icon) {
+        final int label, hint, description;
+        Mode(int id, int label, int hint, int description, int icon) {
             this.id = id;
             this.label = label;
             this.hint = hint;
@@ -52,22 +54,48 @@ final class Settings {
             for (Mode mode : values()) if (mode.id == id) return mode;
             return SELECTED;
         }
+
+        int label(boolean speech) {
+            if (!speech) return label;
+            return switch (this) {
+                case MANUAL -> R.string.tap_read;
+                case SELECTED -> R.string.selection_read;
+                case COMBINED -> label;
+            };
+        }
+
+        int hint(boolean speech) {
+            if (!speech) return hint;
+            return switch (this) {
+                case MANUAL -> R.string.tap_read_hint;
+                case SELECTED -> R.string.selection_read_hint;
+                case COMBINED -> R.string.combined_read_hint;
+            };
+        }
+
+        int description(boolean speech) {
+            if (!speech) return description;
+            return switch (this) {
+                case MANUAL -> R.string.tap_read_description;
+                case SELECTED -> R.string.selection_read_description;
+                case COMBINED -> R.string.combined_read_description;
+            };
+        }
     }
 
     final SharedPreferences prefs;
     final String from, to;
-    final Set<String> apps, sources;
+    final Set<String> apps, speechApps, sources;
     final boolean enabled;
-    final Mode mode;
+    final VoicePack voice;
+    final boolean speechEnabled;
+    final Mode mode, speechMode;
 
     Settings(Context context) {
         prefs = context.getSharedPreferences("translator", Context.MODE_PRIVATE);
         // Old installations store a single package and language. Never broaden access on upgrade.
-        Set<String> selected = new TreeSet<>(prefs.getStringSet(APPS,
-                Collections.singleton(prefs.getString(APP, ""))));
-        selected.remove("");
-        selected.remove(context.getPackageName());
-        apps = Collections.unmodifiableSet(selected);
+        apps = packages(context, prefs.getStringSet(APPS, Collections.singleton(prefs.getString(APP, ""))));
+        speechApps = packages(context, prefs.getStringSet(SPEECH_APPS, apps));
         to = prefs.getString(TO, "zho_Hans");
         Set<String> langs = new TreeSet<>(prefs.getStringSet(SOURCES,
                 Collections.singleton(prefs.getString(FROM, "eng_Latn"))));
@@ -76,14 +104,50 @@ final class Settings {
         sources = Collections.unmodifiableSet(langs);
         from = langs.size() == 1 ? langs.iterator().next() : DETECT;
         mode = Mode.fromId(prefs.getInt(MODE, Mode.SELECTED.id));
+        speechMode = Mode.fromId(prefs.getInt(SPEECH_MODE, Mode.COMBINED.id));
         enabled = prefs.getBoolean(ON, false) && !apps.isEmpty() && ModelFile.ready(context);
+        voice = VoicePack.current(context);
+        speechEnabled = prefs.getBoolean(SPEECH_ON, false) && !speechApps.isEmpty() && voice.ready(context);
+    }
+
+    private static Set<String> packages(Context context, Set<String> values) {
+        Set<String> selected = new TreeSet<>(values);
+        selected.remove("");
+        selected.remove(context.getPackageName());
+        return Collections.unmodifiableSet(selected);
+    }
+
+    Set<String> apps(boolean speech) { return speech ? speechApps : apps; }
+    Mode mode(boolean speech) { return speech ? speechMode : mode; }
+
+    void saveApps(boolean speech, Set<String> selected) {
+        if (selected.equals(apps(speech))) return;
+        SharedPreferences.Editor edit = prefs.edit();
+        if (speech) {
+            edit.putStringSet(SPEECH_APPS, selected).putBoolean(SPEECH_ON, false);
+        } else {
+            // Freeze the old shared list before the first translation-only change.
+            if (!prefs.contains(SPEECH_APPS)) edit.putStringSet(SPEECH_APPS, speechApps);
+            edit.putStringSet(APPS, selected).remove(APP).putBoolean(ON, false);
+        }
+        edit.apply();
     }
 
     boolean gestures() { return mode == Mode.MANUAL; }
-    boolean canPick() { return mode == Mode.MANUAL || mode == Mode.COMBINED; }
+    boolean active() { return enabled || speechEnabled; }
+    boolean allows(String pkg, boolean speech) {
+        return (speech ? speechEnabled : enabled) && apps(speech).contains(pkg);
+    }
 
-    String sourceLabel() {
-        return sources.size() > 1 ? "自动 · " + sources.size() + " 种" : name(from);
+    Set<String> activeApps() {
+        Set<String> result = new TreeSet<>();
+        if (enabled) result.addAll(apps);
+        if (speechEnabled) result.addAll(speechApps);
+        return result;
+    }
+
+    String sourceLabel(Context context) {
+        return sources.size() > 1 ? context.getString(R.string.source_count, sources.size()) : name(context, from);
     }
 
     void direction(Set<String> input, String target) {
@@ -97,17 +161,9 @@ final class Settings {
         "tel_Telu", "tur_Latn", "tam_Taml", "pes_Arab", "guj_Gujr", "pol_Latn", "mya_Mymr",
         "ukr_Cyrl", "nld_Latn", "khm_Khmr", "ces_Latn", "heb_Hebr"
     };
-    static final String[] NAMES = {
-        "英语", "简体中文", "繁体中文", "日语", "韩语", "法语", "德语",
-        "西班牙语", "俄语", "葡萄牙语", "意大利语", "泰语", "越南语", "印尼语",
-        "马来语", "菲律宾语", "印地语", "阿拉伯语", "孟加拉语", "乌尔都语", "马拉地语",
-        "泰卢固语", "土耳其语", "泰米尔语", "波斯语", "古吉拉特语", "波兰语", "缅甸语",
-        "乌克兰语", "荷兰语", "高棉语", "捷克语", "希伯来语"
-    };
-
-    static String name(String code) {
-        if (DETECT.equals(code)) return "自动识别";
-        for (int i = 0; i < CODES.length; i++) if (CODES[i].equals(code)) return NAMES[i];
-        return code;
+    static String name(Context context, String code) {
+        if (DETECT.equals(code)) return context.getString(R.string.source_auto);
+        int index = Arrays.asList(CODES).indexOf(code);
+        return index < 0 ? code : context.getResources().getStringArray(R.array.language_names)[index];
     }
 }

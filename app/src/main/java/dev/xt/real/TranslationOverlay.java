@@ -34,8 +34,9 @@ final class TranslationOverlay {
     private final WindowManager.LayoutParams params;
     private final LinearLayout panel;
     private final ScrollView scroll;
-    private final TextView title, output, paste;
-    private Runnable dismissPicker;
+    private final TextView title, output, paste, stop;
+    private Runnable dismissPicker, stopAudio;
+    private boolean speech;
     private final Runnable hide = this::clear;
     private final Ui ui;
     private boolean attached, dismissed;
@@ -47,8 +48,7 @@ final class TranslationOverlay {
         wm = c.getSystemService(WindowManager.class);
         params = new WindowManager.LayoutParams(WRAP, WRAP,
                 WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
-                        | WindowManager.LayoutParams.FLAG_SECURE,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
                 PixelFormat.TRANSLUCENT);
         params.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
         params.y = ui.dp(84);
@@ -70,10 +70,16 @@ final class TranslationOverlay {
         paste = pasteButton(onPaste);
         paste.setVisibility(View.GONE);
         top.addView(paste, WRAP, WRAP);
+        stop = pasteButton(this::clear);
+        stop.setText(R.string.stop);
+        stop.setContentDescription(ui.c.getString(R.string.stop_speech));
+        stop.setCompoundDrawablesRelative(null, null, null, null);
+        stop.setVisibility(View.GONE);
+        top.addView(stop, WRAP, WRAP);
         TextView close = ui.button("×", WHITE, 0, this::clear);
         close.setTextSize(20);
         close.setTypeface(Typeface.DEFAULT);
-        close.setContentDescription("关闭浮窗");
+        close.setContentDescription(ui.c.getString(R.string.close_overlay));
         top.addView(close, ui.dp(48), ui.dp(48));
         ui.add(panel, top, 0);
         scroll = new ScrollView(c) {
@@ -91,8 +97,8 @@ final class TranslationOverlay {
     }
 
     private TextView pasteButton(Runnable onPaste) {
-        TextView button = ui.button("粘贴", WHITE, 0, onPaste);
-        button.setContentDescription("粘贴翻译");
+        TextView button = ui.button(ui.c.getString(R.string.paste), WHITE, 0, onPaste);
+        button.setContentDescription(ui.c.getString(R.string.paste_translate));
         button.setTextSize(13);
         button.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         Drawable icon = ui.c.getDrawable(R.drawable.ic_paste).mutate();
@@ -129,8 +135,18 @@ final class TranslationOverlay {
     }
 
     void offerPick(Runnable dismissPicker) {
+        offerPick(dismissPicker, false);
+    }
+
+    private void pasteMode(boolean speech) {
+        this.speech = speech;
+        paste.setContentDescription(speech ? ui.c.getString(R.string.paste_read) : ui.c.getString(R.string.paste_translate));
+    }
+
+    void offerPick(Runnable dismissPicker, boolean speech) {
+        pasteMode(speech);
         this.dismissPicker = dismissPicker;
-        direction("点选文字");
+        direction(speech ? ui.c.getString(R.string.tap_read) : ui.c.getString(R.string.pick_text));
         scroll.setVisibility(View.GONE);
         paste.setVisibility(View.VISIBLE);
         show("", false);
@@ -148,11 +164,16 @@ final class TranslationOverlay {
     void begin(String direction) {
         paste.setVisibility(View.GONE);
         direction(direction);
-        show("翻译中…", false);
+        show(ui.c.getString(R.string.translating), false);
     }
 
     void offerPaste(String reason) {
-        direction("手动翻译");
+        offerPaste(reason, false);
+    }
+
+    void offerPaste(String reason, boolean speech) {
+        pasteMode(speech);
+        direction(speech ? ui.c.getString(R.string.read_language, ui.c.getString(VoicePack.current(ui.c).language)) : ui.c.getString(R.string.manual_translation));
         paste.setVisibility(View.VISIBLE);
         show(reason, false);
         main.postDelayed(hide, 15000);
@@ -160,14 +181,32 @@ final class TranslationOverlay {
 
     boolean pasting() { return pendingPaste != null; }
 
+    boolean beginSpeech(Runnable cancel) {
+        paste.setVisibility(View.GONE);
+        stop.setVisibility(View.VISIBLE);
+        stopAudio = cancel;
+        direction(ui.c.getString(R.string.read_language, ui.c.getString(VoicePack.current(ui.c).language)));
+        show(ui.c.getString(R.string.synthesizing), false);
+        if (!attached) clear();
+        return attached;
+    }
+
+    void speechStatus(String state, boolean done) {
+        if (done) {
+            stopAudio = null;
+            stop.setVisibility(View.GONE);
+        }
+        show(state, done);
+    }
+
     // Only the already-visible panel takes focus, without opening the keyboard or an activity.
     void requestPaste(Consumer<String> callback) {
         if (!attached || pasting() || paste.getVisibility() != View.VISIBLE) return;
         // Remove the full-screen touch layer before this same panel requests clipboard focus.
         if (dismissPicker != null) {
             stopPicking();
-            direction("粘贴翻译");
-            show("正在粘贴…", false);
+            direction(speech ? ui.c.getString(R.string.paste_read) : ui.c.getString(R.string.paste_translate));
+            show(ui.c.getString(R.string.pasting), false);
         }
         pendingPaste = callback;
         main.removeCallbacks(hide);
@@ -251,6 +290,9 @@ final class TranslationOverlay {
     }
 
     void clear() {
+        if (stopAudio != null) stopAudio.run();
+        stopAudio = null;
+        stop.setVisibility(View.GONE);
         stopPicking();
         pendingPaste = null;
         releaseFocus();

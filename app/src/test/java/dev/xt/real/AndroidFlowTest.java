@@ -12,6 +12,7 @@ import android.graphics.Canvas;
 import android.graphics.Rect;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowManager;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.TextView;
 import android.widget.EditText;
@@ -91,6 +92,7 @@ public class AndroidFlowTest {
             Intent intent = new Intent(Intent.ACTION_PROCESS_TEXT).setType("text/plain")
                     .putExtra(Intent.EXTRA_PROCESS_TEXT, "selected phrase");
             SelectedTextActivity activity = Robolectric.buildActivity(SelectedTextActivity.class, intent).setup().get();
+            assertEquals(0, activity.getWindow().getAttributes().flags & WindowManager.LayoutParams.FLAG_SECURE);
             assertEquals(java.util.List.of("selected phrase"), engine.requests);
             assertEquals(android.app.Activity.RESULT_CANCELED, shadowOf(activity).getResultCode());
             assertFalse(new Settings(engine).enabled);
@@ -265,13 +267,167 @@ public class AndroidFlowTest {
     }
 
     @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void tabsShowOnlyTheirOwnSettingsAndSaveModesSeparately() throws Exception {
+        var controller = Robolectric.buildActivity(MainActivity.class).setup();
+        MainActivity activity = controller.get();
+        ViewGroup content = activity.findViewById(android.R.id.content);
+        new Settings(activity).prefs.edit().putStringSet(Settings.APPS, Set.of("translate.app"))
+                .putStringSet(Settings.SPEECH_APPS, Set.of("read.app")).commit();
+        activity.refresh();
+        for (String label : List.of("翻译应用", "翻译方式", "translate.app")) assertNotNull(find(content, label));
+        for (String label : List.of("无障碍服务", "主题配色", "朗读应用", "朗读方式", "read.app"))
+            assertNull(find(content, label));
+        find(content, "语音合成").performClick();
+        for (String label : List.of("朗读应用", "朗读方式", "read.app")) assertNotNull(find(content, label));
+        for (String label : List.of("无障碍服务", "主题配色", "翻译应用", "翻译方式", "translate.app"))
+            assertNull(find(content, label));
+        find(content, "通用设置").performClick();
+        for (String label : List.of("无障碍服务", "主题配色")) assertNotNull(find(content, label));
+        for (String label : List.of("翻译应用", "翻译方式", "朗读应用", "朗读方式", "translate.app", "read.app"))
+            assertNull(find(content, label));
+        assertNull(find(content, "试读一句"));
+        assertNull(find(content, "导入离线模型"));
+        View root = content.getChildAt(0);
+        root.measure(View.MeasureSpec.makeMeasureSpec(780, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(1550, View.MeasureSpec.EXACTLY));
+        root.layout(0, 0, 780, 1550);
+        Bitmap bitmap = Bitmap.createBitmap(780, 1550, Bitmap.Config.ARGB_8888);
+        root.draw(new Canvas(bitmap));
+        save(bitmap, "settings");
+
+        find(content, "语音合成").performClick();
+        ((View) find(content, "朗读方式").getParent().getParent()).performClick();
+        View sheet = renderSheet(ShadowDialog.getLatestDialog(), "speech-modes", false);
+        assertNotNull(find(sheet, "点选朗读"));
+        assertNull(find(sheet, "选中文本翻译"));
+        ((View) find(sheet, "选中文本朗读").getParent().getParent()).performClick();
+        assertEquals(Settings.Mode.COMBINED, new Settings(activity).speechMode);
+        find(sheet, "完成").performClick();
+        assertNotNull(find(content, "选中文本朗读"));
+        find(content, "翻译").performClick();
+        ((View) find(content, "翻译方式").getParent().getParent()).performClick();
+        sheet = ShadowDialog.getLatestDialog().findViewById(android.R.id.content);
+        ((View) find(sheet, "仅手动").getParent().getParent()).performClick();
+        find(sheet, "完成").performClick();
+        assertEquals(Settings.Mode.MANUAL, new Settings(activity).mode);
+        assertEquals(Settings.Mode.SELECTED, new Settings(activity).speechMode);
+        find(content, "通用设置").performClick();
+        controller.recreate();
+        content = controller.get().findViewById(android.R.id.content);
+        assertTrue(find(content, "通用设置").isSelected());
+        assertNull(find(content, "选中文本朗读"));
+        find(content, "语音合成").performClick();
+        assertNotNull(find(content, "选中文本朗读"));
+        assertNotNull(find(content, "发音人"));
+        find(content, "翻译").performClick();
+        assertNotNull(find(content, "仅手动"));
+        assertNotNull(find(content, "试译一句"));
+    }
+
+    @Test public void editingEitherAppListKeepsTheOtherListAndSwitch() {
+        MainActivity activity = Robolectric.buildActivity(MainActivity.class).setup().get();
+        var prefs = new Settings(activity).prefs;
+        prefs.edit().putString(Settings.APP, "old.chat").putBoolean(Settings.ON, true)
+                .putBoolean(Settings.SPEECH_ON, true).commit();
+        Settings old = new Settings(activity);
+        assertEquals(old.apps, old.speechApps);
+        old.saveApps(false, Set.of("old.chat"));
+        assertTrue(prefs.getBoolean(Settings.ON, false));
+        old.saveApps(false, Set.of("new.chat"));
+        Settings updated = new Settings(activity);
+        assertEquals(Set.of("old.chat"), updated.speechApps);
+        assertFalse(prefs.getBoolean(Settings.ON, true));
+        assertTrue(prefs.getBoolean(Settings.SPEECH_ON, false));
+        prefs.edit().putBoolean(Settings.ON, true).commit();
+        updated.saveApps(true, Set.of());
+        assertEquals(Set.of("new.chat"), new Settings(activity).apps);
+        assertTrue(new Settings(activity).speechApps.isEmpty());
+        assertTrue(prefs.getBoolean(Settings.ON, false));
+        assertFalse(prefs.getBoolean(Settings.SPEECH_ON, true));
+    }
+
+    @Test @Config(sdk = 28, qualifiers = "zh-rCN")
+    public void legacyLanguageChoiceSurvivesRelaunchAndKeepsModelLanguages() {
+        MainActivity activity = Robolectric.buildActivity(MainActivity.class).setup().get();
+        Settings before = new Settings(activity);
+        before.direction(Set.of("jpn_Jpan"), "deu_Latn");
+        before.prefs.edit().putString(Settings.VOICE, VoicePack.FR.id)
+                .putStringSet(Settings.SPEECH_APPS, Set.of("read.app")).commit();
+        activity.showPage(MainActivity.Page.GENERAL);
+        ViewGroup content = activity.findViewById(android.R.id.content);
+        assertTrue(find(content, "简体中文").isSelected());
+        find(content, "English").performClick();
+        MainActivity english = Robolectric.buildActivity(MainActivity.class).setup().get();
+        content = english.findViewById(android.R.id.content);
+        assertNotNull(find(content, "Japanese"));
+        assertNotNull(find(content, "German"));
+        find(content, "Read aloud").performClick();
+        assertNotNull(find(content, "French"));
+        assertNotNull(find(content, "read.app"));
+        assertEquals("XtReal · Paste to read", AppLanguage.localized(english.getApplication())
+                .getString(R.string.overlay_title, "Paste to read"));
+        find(content, "Settings").performClick();
+        assertTrue(find(content, "English").isSelected());
+        find(content, "简体中文").performClick();
+        MainActivity chinese = Robolectric.buildActivity(MainActivity.class).setup().get();
+        content = chinese.findViewById(android.R.id.content);
+        assertNotNull(find(content, "日语"));
+        assertNotNull(find(content, "德语"));
+        assertEquals(VoicePack.FR, VoicePack.current(chinese));
+        assertEquals(Set.of("read.app"), new Settings(chinese).speechApps);
+    }
+
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(sdk = 35, qualifiers = "en-rUS-w390dp-h844dp-xhdpi")
+    public void englishPagesAndLanguageChoiceUseLocalizedResources() throws Exception {
+        MainActivity activity = Robolectric.buildActivity(MainActivity.class).setup().get();
+        ViewGroup content = activity.findViewById(android.R.id.content);
+        assertEquals(Settings.CODES.length, activity.getResources().getStringArray(R.array.language_names).length);
+        assertNotNull(find(content, "English"));
+        assertNotNull(find(content, "Simplified Chinese"));
+        assertNotNull(find(content, "Translation mode"));
+        renderPage(content, "home-en");
+        find(content, "Read aloud").performClick();
+        assertNotNull(find(content, "Reading mode"));
+        assertNotNull(find(content, "Tap or paste"));
+        renderPage(content, "speech-en");
+        activity.selectMode(true);
+        Dialog modes = ShadowDialog.getLatestDialog();
+        View sheet = renderSheet(modes, "reading-modes-en", false);
+        assertNotNull(find(sheet, "Read selection"));
+        find(sheet, "Done").performClick();
+        activity.speechLanguages();
+        Dialog languages = ShadowDialog.getLatestDialog();
+        assertNotNull(find(languages.findViewById(android.R.id.content), "Japanese"));
+        languages.dismiss();
+        find(content, "Settings").performClick();
+        assertTrue(find(content, "English").isSelected());
+        assertNotNull(find(content, "App language"));
+        assertNotNull(find(content, "Color theme"));
+        renderPage(content, "settings-en");
+        find(content, "简体中文").performClick();
+        assertEquals("zh-Hans", activity.getSystemService(android.app.LocaleManager.class)
+                .getApplicationLocales().toLanguageTags());
+    }
+
+    private void renderPage(ViewGroup content, String name) throws Exception {
+        View root = content.getChildAt(0);
+        root.measure(View.MeasureSpec.makeMeasureSpec(780, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(1550, View.MeasureSpec.EXACTLY));
+        root.layout(0, 0, 780, 1550);
+        Bitmap bitmap = Bitmap.createBitmap(780, 1550, Bitmap.Config.ARGB_8888);
+        root.draw(new Canvas(bitmap));
+        save(bitmap, name);
+    }
+
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
     public void threeExplicitModesAndConfirmationControlsChanges() throws Exception {
         MainActivity activity = Robolectric.buildActivity(MainActivity.class).setup().get();
         assertEquals(3, Settings.Mode.values().length);
         assertEquals(Settings.Mode.COMBINED, Settings.Mode.fromId(4));
         assertEquals(Settings.Mode.SELECTED, Settings.Mode.fromId(0));
         assertEquals(Settings.Mode.SELECTED, Settings.Mode.fromId(2));
-        activity.selectMode();
+        activity.selectMode(false);
         Dialog dialog = ShadowDialog.getLatestDialog();
         View body = renderSheet(dialog, "modes", false);
         assertNull(find(body, "仅自动"));
@@ -377,6 +533,7 @@ public class AndroidFlowTest {
             assertEquals(List.of(activity.getString(R.string.trial_english)), engine.requests);
             assertNotNull(find(body, engine.output));
             renderSheet(dialog, "trial", false);
+            assertEquals(0, dialog.getWindow().getAttributes().flags & WindowManager.LayoutParams.FLAG_SECURE);
             assertEquals(View.VISIBLE, find(body, "复制译文").getVisibility());
             find(body, "复制译文").performClick();
             assertEquals(engine.output, TranslationOverlay.plainText(
@@ -449,6 +606,111 @@ public class AndroidFlowTest {
         dest.getParentFile().mkdirs();
         try (FileOutputStream out = new FileOutputStream(dest)) {
             assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, out));
+        }
+    }
+
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void languagesSpeedAndSpeakerOnlyChangeAfterConfirming() throws Exception {
+        MainActivity activity = Robolectric.buildActivity(MainActivity.class).setup().get();
+        ServiceFlowTest.mockEnglish(activity);
+        List<File> extras = new java.util.ArrayList<>();
+        try {
+            for (String id : List.of("NbpkqMVS3CJeq2j8","LMDIYE0Oa377Qh6Z","6PWnV0Nq4wu7RVBT","X6NceqF285Gr04gb")) {
+                File file = new File(activity.getNoBackupFilesDir(), "speaker-" + id + ".safetensors");
+                assertTrue(file.createNewFile());
+                extras.add(file);
+            }
+            activity.showPage(MainActivity.Page.SPEECH);
+            activity.speechControl(false);
+            Dialog dialog = ShadowDialog.getLatestDialog();
+            View body = renderSheet(dialog, "speakers", false);
+            assertEquals(5, Speaker.available(activity, VoicePack.LIGHT).size());
+            ((View)find(body, "Maeve").getParent()).performClick();
+            assertEquals(Speaker.DEFAULT, Speaker.selected(activity, VoicePack.LIGHT));
+            find(body, "完成").performClick();
+            assertEquals("Maeve", Speaker.selected(activity, VoicePack.FULL).name);
+            assertEquals(Speaker.DEFAULT, Speaker.selected(activity, VoicePack.JA));
+            activity.speechControl(true);
+            dialog = ShadowDialog.getLatestDialog();
+            body = renderSheet(dialog, "speed", false);
+            find(body, "1.5×").performClick();
+            assertEquals(10, Speaker.rate(activity));
+            find(body, "完成").performClick();
+            assertEquals(15, Speaker.rate(activity));
+            activity.speechLanguages();
+            dialog = ShadowDialog.getLatestDialog();
+            body = renderSheet(dialog, "languages", true);
+            assertNotNull(find(body, "韩语"));
+            ((View)find(body, "日语").getParent()).performClick();
+            find(body, "导入日语包").performClick();
+            View details = ShadowDialog.getLatestDialog().findViewById(android.R.id.content);
+            assertNotNull(find(details, "语音模型 · 日语"));
+            assertNull(find(details, "Phonon 31M"));
+            assertEquals(VoicePack.LIGHT, VoicePack.current(activity));
+            find(details, "×").performClick();
+            assertTrue(VoicePack.JA.dir(activity).mkdir());
+            for (String name : new String[]{"config.json", "model.q8.gguf", "tokenizer.json", "default-voice.safetensors"})
+                new File(VoicePack.JA.dir(activity), name).createNewFile();
+            activity.speechLanguages();
+            body = ShadowDialog.getLatestDialog().findViewById(android.R.id.content);
+            ((View)find(body, "日语").getParent()).performClick();
+            find(body, "切换到日语").performClick();
+            assertEquals(VoicePack.JA, VoicePack.current(activity));
+            assertTrue(VoicePack.LIGHT.ready(activity));
+            assertFalse(new Settings(activity).speechEnabled);
+        } finally {
+            VoicePack.LIGHT.remove(activity);
+            VoicePack.JA.remove(activity);
+            for (File extra : extras) extra.delete();
+        }
+    }
+
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(application = ServiceFlowTest.RecordingEngine.class)
+    public void speechTabAllowsTrialWithoutServiceAndPreservesTranslation() throws Exception {
+        MainActivity activity = Robolectric.buildActivity(MainActivity.class).setup().get();
+        ServiceFlowTest.RecordingEngine engine = (ServiceFlowTest.RecordingEngine) activity.getApplication();
+        ViewGroup content = activity.findViewById(android.R.id.content);
+        find(content, "语音合成").performClick();
+        assertNotNull(find(content, "导入英语模型"));
+        activity.primary();
+        Dialog dialog = ShadowDialog.getLatestDialog();
+        View options = renderSheet(dialog, "voices", false);
+        assertNotNull(find(options, "Phonon 40M"));
+        find(options, "选择本地文件").performClick();
+        Intent picker = shadowOf(activity).getNextStartedActivityForResult().intent;
+        assertTrue(picker.getBooleanExtra(Intent.EXTRA_LOCAL_ONLY, false));
+        assertTrue(picker.getBooleanExtra(Intent.EXTRA_ALLOW_MULTIPLE, false));
+        ServiceFlowTest.mockEnglish(activity);
+        try {
+            activity.showPage(MainActivity.Page.TRANSLATE);
+            activity.showPage(MainActivity.Page.SPEECH);
+            View root = content.getChildAt(0);
+            root.measure(View.MeasureSpec.makeMeasureSpec(780, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(1550, View.MeasureSpec.EXACTLY));
+            root.layout(0, 0, 780, 1550);
+            Bitmap bitmap = Bitmap.createBitmap(780, 1550, Bitmap.Config.ARGB_8888);
+            root.draw(new Canvas(bitmap));
+            save(bitmap, "speech");
+            find(content, "试读一句").performClick();
+            dialog = ShadowDialog.getLatestDialog();
+            View body = renderSheet(dialog, "trial-speech", false);
+            assertEquals(0, dialog.getWindow().getAttributes().flags & WindowManager.LayoutParams.FLAG_SECURE);
+            assertTrue(engine.readings.isEmpty());
+            find(body, "开始朗读").performClick();
+            assertEquals(List.of(VoicePack.EXAMPLE), engine.readings);
+            find(body, "停止朗读").performClick();
+            assertEquals(1, engine.stopped);
+            find(body, "开始朗读").performClick();
+            ((EditText)dialog.findViewById(android.R.id.edit)).setText("edited");
+            assertEquals(2, engine.stopped);
+            dialog.dismiss();
+            assertFalse(new Settings(activity).active());
+            find(content, "翻译").performClick();
+            assertNotNull(find(content, "试译一句"));
+            assertTrue(engine.requests.isEmpty());
+        } finally {
+            VoicePack.LIGHT.remove(activity);
         }
     }
 }

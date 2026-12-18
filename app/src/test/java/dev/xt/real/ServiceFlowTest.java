@@ -28,10 +28,16 @@ import static org.junit.Assert.*;
 import static org.robolectric.Shadows.shadowOf;
 
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk = {28, 35}, application = ServiceFlowTest.RecordingEngine.class)
+@Config(sdk = {28, 35}, qualifiers = "zh-rCN", application = ServiceFlowTest.RecordingEngine.class)
 public class ServiceFlowTest {
     public static class RecordingEngine extends Engine {
         final List<String> requests = new ArrayList<>();
+        final List<String> readings = new ArrayList<>();
+        int stopped;
+        @Override Speech.Playback speak(String text, VoicePack voice, Speech.Listener listener) {
+            readings.add(text);
+            return () -> stopped++;
+        }
         Job mostRecent;
         String output = "test output";
         boolean success = true;
@@ -227,6 +233,194 @@ public class ServiceFlowTest {
         return matches.stream().filter(v -> v.getVisibility() == View.VISIBLE).findFirst().orElse(null);
     }
 
+    private static void assertCapturable(View window) {
+        WindowManager.LayoutParams params = (WindowManager.LayoutParams) window.getLayoutParams();
+        assertEquals(0, params.flags & WindowManager.LayoutParams.FLAG_SECURE);
+    }
+
+    static void mockEnglish(android.content.Context c) throws Exception {
+        java.io.File dir = VoicePack.LIGHT.dir(c);
+        dir.mkdirs();
+        for (String name : new String[]{"config.json", "model.q8.gguf", "tokenizer.json", "default-voice.safetensors"})
+            new java.io.File(dir, name).createNewFile();
+    }
+
+    @Test public void speechWorksAloneOrAlongsideTranslationAndStopsOnExit() throws Exception {
+        ServiceController<ChatService> controller = Robolectric.buildService(ChatService.class).create();
+        ChatService service = controller.get();
+        RecordingEngine engine = (RecordingEngine) service.getApplication();
+        try {
+            mockEnglish(service);
+            Settings s = new Settings(service);
+            s.prefs.edit().putString(Settings.APP, "example.chat").putInt(Settings.MODE, Settings.Mode.MANUAL.id)
+                    .putBoolean(Settings.SPEECH_ON, true).commit();
+            service.onServiceConnected();
+            service.root = chat("first message", "second message");
+            event(service, "example.chat");
+            idle(800);
+            org.robolectric.shadows.ShadowWindowManagerImpl manager =
+                    org.robolectric.shadow.api.Shadow.extract(service.getSystemService(WindowManager.class));
+            View speaker = manager.getViews().stream().filter(v -> "点选文字朗读".equals(v.getContentDescription()))
+                    .findFirst().orElseThrow();
+            assertCapturable(speaker);
+            touch(service, AccessibilityEvent.TYPE_VIEW_LONG_CLICKED, service.root.getChild(0), 1000);
+            assertTrue(engine.readings.isEmpty());
+            assertTrue(engine.requests.isEmpty());
+            ClipboardManager clipboard = service.getSystemService(ClipboardManager.class);
+            clipboard.setPrimaryClip(ClipData.newPlainText("", "old clipboard"));
+            speaker.performClick();
+            idle(50);
+            View picker = manager.getViews().stream().filter(v -> v instanceof android.widget.FrameLayout)
+                    .findFirst().orElseThrow();
+            picker.dispatchTouchEvent(android.view.MotionEvent.obtain(0, 10, 0, 52, 440, 0));
+            picker.dispatchTouchEvent(android.view.MotionEvent.obtain(0, 70, 1, 52, 440, 0));
+            idle(180);
+            assertEquals(List.of("first message"), engine.readings);
+            View panel = manager.getViews().stream().filter(v -> findText(v, "停止") != null).findFirst().orElseThrow();
+            findText(panel, "停止").performClick();
+            assertEquals(1, engine.stopped);
+            speaker.performClick();
+            idle(35);
+            clipboard.setPrimaryClip(ClipData.newPlainText("", "read this aloud"));
+            View paste = findText(panel, "粘贴");
+            assertEquals("粘贴朗读", paste.getContentDescription());
+            paste.performClick();
+            assertFalse(manager.getViews().contains(picker));
+            panel.dispatchWindowFocusChanged(true);
+            idle(350);
+            assertTrue(manager.getViews().contains(panel));
+            assertEquals(List.of("first message", "read this aloud"), engine.readings);
+            assertTrue(engine.requests.isEmpty());
+            service.root = window("elsewhere", "should not speak");
+            idle(700);
+            assertEquals(2, engine.stopped);
+            assertFalse(manager.getViews().contains(panel));
+            assertTrue(ModelFile.file(service).createNewFile());
+            s.prefs.edit().putBoolean(Settings.ON, true).commit();
+            service.root = chat("translate this");
+            event(service, "example.chat");
+            idle(800);
+            android.widget.LinearLayout pair = (android.widget.LinearLayout) manager.getViews().stream()
+                    .filter(v -> v instanceof android.widget.LinearLayout).findFirst().orElseThrow();
+            assertEquals(2, pair.getChildCount());
+            assertCapturable(pair);
+            assertEquals("点选文字朗读", pair.getChildAt(1).getContentDescription());
+            pair.getChildAt(0).performClick();
+            service.onPick(52, 440);
+            idle(180);
+            assertEquals(List.of("translate this"), engine.requests);
+            assertEquals(2, engine.readings.size());
+        } finally {
+            VoicePack.LIGHT.remove(service);
+            ModelFile.file(service).delete();
+            controller.destroy();
+        }
+    }
+
+    @Test @Config(sdk = 28)
+    public void runningServiceRebuildsOverlaysWhenAppLanguageChanges() throws Exception {
+        ServiceController<ChatService> controller = Robolectric.buildService(ChatService.class).create();
+        ChatService service = controller.get();
+        try {
+            assertTrue(ModelFile.file(service).createNewFile());
+            new Settings(service).prefs.edit().putString(Settings.APP, "example.chat")
+                    .putInt(Settings.MODE, Settings.Mode.COMBINED.id).putBoolean(Settings.ON, true).commit();
+            service.onServiceConnected();
+            service.root = chat("sample");
+            event(service, "example.chat");
+            idle(800);
+            org.robolectric.shadows.ShadowWindowManagerImpl windows =
+                    org.robolectric.shadow.api.Shadow.extract(service.getSystemService(WindowManager.class));
+            assertEquals("点选消息翻译", windows.getViews().get(0).getContentDescription());
+            MainActivity activity = Robolectric.buildActivity(MainActivity.class).setup().get();
+            AppLanguage.choose(activity, AppLanguage.ENGLISH);
+            event(service, "example.chat");
+            idle(800);
+            View button = windows.getViews().stream().filter(v -> "Translate a message".equals(v.getContentDescription()))
+                    .findFirst().orElseThrow();
+            button.performClick();
+            idle(40);
+            View panel = windows.getViews().stream()
+                    .filter(v -> v.getLayoutParams() instanceof WindowManager.LayoutParams params
+                            && params.type == WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY)
+                    .filter(v -> findText(v, "Paste") != null)
+                    .findFirst().orElseThrow();
+            View paste = findText(panel, "Paste");
+            assertEquals("Paste", ((android.widget.TextView) paste).getText().toString());
+            assertEquals("Paste to translate", paste.getContentDescription());
+            assertTrue(new Settings(service).enabled);
+        } finally {
+            ModelFile.file(service).delete();
+            controller.destroy();
+        }
+    }
+
+    @Test public void independentAppsFilterButtonsAndKeepSpeechSelectionExplicit() throws Exception {
+        ServiceController<ChatService> controller = Robolectric.buildService(ChatService.class).create();
+        ChatService service = controller.get();
+        RecordingEngine engine = (RecordingEngine) service.getApplication();
+        try {
+            mockEnglish(service);
+            assertTrue(ModelFile.file(service).createNewFile());
+            Settings s = new Settings(service);
+            s.prefs.edit().putStringSet(Settings.APPS, Set.of("translate.app"))
+                    .putStringSet(Settings.SPEECH_APPS, Set.of("example.chat"))
+                    .putInt(Settings.MODE, Settings.Mode.MANUAL.id)
+                    .putInt(Settings.SPEECH_MODE, Settings.Mode.SELECTED.id)
+                    .putBoolean(Settings.ON, true).putBoolean(Settings.SPEECH_ON, true).commit();
+            service.onServiceConnected();
+            org.robolectric.shadows.ShadowWindowManagerImpl manager =
+                    org.robolectric.shadow.api.Shadow.extract(service.getSystemService(WindowManager.class));
+            service.root = chat();
+            service.root.setVisibleToUser(true);
+            service.root.setText("read this part");
+            service.root.setTextSelection(5, 9);
+            event(service, "example.chat");
+            idle(800);
+            assertEquals(1, manager.getViews().size());
+            View speaker = manager.getViews().get(0);
+            assertEquals("点选文字朗读", speaker.getContentDescription());
+            touch(service, AccessibilityEvent.TYPE_VIEW_LONG_CLICKED, service.root, 1000);
+            service.onStartPicking();
+            idle(160);
+            assertTrue(engine.requests.isEmpty());
+            assertTrue(engine.readings.isEmpty());
+            speaker.performClick();
+            idle(160);
+            assertEquals(List.of("this"), engine.readings);
+
+            service.root = window("translate.app", "translate this");
+            event(service, "translate.app");
+            idle(800);
+            assertEquals(1, engine.stopped);
+            assertEquals(1, manager.getViews().size());
+            assertEquals("点选消息翻译", manager.getViews().get(0).getContentDescription());
+            service.onStartSpeaking();
+            idle(160);
+            assertEquals(1, manager.getViews().size());
+            service.onStartPicking();
+            service.onPick(52, 440);
+            idle(160);
+            assertEquals(List.of("translate this"), engine.requests);
+            assertEquals(1, engine.readings.size());
+
+            s.prefs.edit().putInt(Settings.SPEECH_MODE, Settings.Mode.MANUAL.id).commit();
+            service.root = chat("point here");
+            event(service, "example.chat");
+            idle(800);
+            service.onStartSpeaking();
+            assertTrue(manager.getViews().stream().anyMatch(v -> findText(v, "点一下要朗读的文字") != null));
+            assertFalse(manager.getViews().stream().anyMatch(v -> findText(v, "粘贴") != null));
+            service.onPick(52, 440);
+            idle(160);
+            assertEquals(List.of("this", "point here"), engine.readings);
+        } finally {
+            VoicePack.LIGHT.remove(service);
+            ModelFile.file(service).delete();
+            controller.destroy();
+        }
+    }
+
     @Test public void combinedModeChoosesOneActionAndReleasesPicker() throws Exception {
         ServiceController<ChatService> controller = Robolectric.buildService(ChatService.class).create();
         ChatService service = controller.get();
@@ -247,11 +441,13 @@ public class ServiceFlowTest {
                     org.robolectric.shadow.api.Shadow.extract(service.getSystemService(WindowManager.class));
             View button = manager.getViews().stream().filter(v -> v instanceof android.widget.ImageButton)
                     .findFirst().orElseThrow();
+            assertCapturable(button);
             button.performClick();
             idle(30);
             assertTrue(engine.requests.isEmpty());
             View picker = manager.getViews().stream().filter(v -> v instanceof android.widget.FrameLayout)
                     .findFirst().orElseThrow();
+            assertCapturable(picker);
             picker.dispatchTouchEvent(android.view.MotionEvent.obtain(0, 10, 0, 52, 440, 0));
             picker.dispatchTouchEvent(android.view.MotionEvent.obtain(0, 70, 1, 52, 440, 0));
             idle(160);
@@ -270,6 +466,7 @@ public class ServiceFlowTest {
             idle(350);
             assertEquals(List.of("pointed message", "explicit paste"), engine.requests);
             assertNotNull(findText(panel, "test output"));
+            assertCapturable(panel);
             assertTrue(manager.getViews().contains(panel));
             assertNull(shadowOf(engine).getNextStartedActivity());
             button.performClick();

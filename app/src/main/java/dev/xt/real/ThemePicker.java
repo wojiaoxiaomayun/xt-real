@@ -24,7 +24,7 @@ final class ThemePicker {
     private Settings.Theme selected;
 
     ThemePicker(Activity activity) {
-        sheet = new ChoiceSheet(activity, "主题配色");
+        sheet = new ChoiceSheet(activity, activity.getString(R.string.theme));
         ui = sheet.ui;
         ScrollView scroll = new ScrollView(activity);
         scroll.setVerticalScrollBarEnabled(false);
@@ -34,9 +34,9 @@ final class ThemePicker {
         preview = ui.box(true);
         ui.pad(preview, 18, 18);
         LinearLayout text = ui.box(false);
-        caption = ui.text("浮窗预览", 13, WHITE, true);
+        caption = ui.text(ui.c.getString(R.string.overlay_preview), 13, WHITE, true);
         ui.add(text, caption, 0);
-        ui.add(text, ui.text("明天一起喝咖啡吗？", 17, WHITE, false), 8);
+        ui.add(text, ui.text(ui.c.getString(R.string.theme_sample), 17, WHITE, false), 8);
         ui.expand(preview, text);
         bubble = new ImageView(activity);
         preview.addView(bubble, ui.dp(48), ui.dp(48));
@@ -80,7 +80,7 @@ final class ThemePicker {
             setOrientation(VERTICAL);
             ui.pad(this, 14, 13);
             LinearLayout header = ui.box(true);
-            ui.expand(header, ui.text(colors.theme.label, 15, colors.ink, true));
+            ui.expand(header, ui.text(ui.c.getString(colors.theme.label), 15, colors.ink, true));
             mark = new ImageView(ui.c);
             header.addView(mark, ui.dp(20), ui.dp(20));
             ui.add(this, header, 0);
@@ -92,7 +92,7 @@ final class ThemePicker {
             LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(MATCH, ui.dp(14));
             p.topMargin = ui.dp(12);
             addView(strip, p);
-            setContentDescription(colors.theme.label);
+            setContentDescription(ui.c.getString(colors.theme.label));
             setOnClickListener(v -> select(colors));
         }
 

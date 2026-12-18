@@ -10,7 +10,6 @@ import android.text.InputType;
 import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
-import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
@@ -34,9 +33,8 @@ final class TrialSheet {
     TrialSheet(Activity activity, Engine engine) {
         this.engine = engine;
         settings = new Settings(activity);
-        sheet = new ChoiceSheet(activity, "试译一句");
+        sheet = new ChoiceSheet(activity, activity.getString(R.string.try_translation));
         ui = sheet.ui;
-        sheet.dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         scroll = new ScrollView(activity);
         LinearLayout content = ui.box(false);
         scroll.addView(content, MATCH, WRAP);
@@ -44,7 +42,7 @@ final class TrialSheet {
 
         LinearLayout original = card(ui.bg);
         source = ui.text("", 14, ui.accent, true);
-        clear = ui.button("清空", ui.muted, 0, this::clear);
+        clear = ui.button(ui.c.getString(R.string.clear), ui.muted, 0, this::clear);
         header(original, source, clear);
         input = new EditText(activity);
         input.setId(android.R.id.edit);
@@ -53,7 +51,7 @@ final class TrialSheet {
                 | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         input.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
         input.setImeOptions(EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
-        input.setHint("输入或粘贴原文");
+        input.setHint(ui.c.getString(R.string.translate_hint));
         input.setHintTextColor(ui.muted);
         input.setTextColor(ui.ink);
         input.setGravity(Gravity.TOP | Gravity.START);
@@ -68,8 +66,8 @@ final class TrialSheet {
         ui.add(content, original, 0);
 
         translation = card(blend(ui.tint, WHITE, .25f));
-        copy = ui.button("复制译文", ui.accent, 0, this::copy);
-        header(translation, ui.text("译文  ·  " + Settings.name(settings.to), 14, ui.accent, true), copy);
+        copy = ui.button(ui.c.getString(R.string.copy_result), ui.accent, 0, this::copy);
+        header(translation, ui.text(ui.c.getString(R.string.trial_target, Settings.name(ui.c, settings.to)), 14, ui.accent, true), copy);
         result = ui.text("", 18, ui.ink, false);
         result.setMinLines(2);
         result.setTextIsSelectable(true);
@@ -127,14 +125,14 @@ final class TrialSheet {
         clear.setVisibility(size == 0 ? View.INVISIBLE : View.VISIBLE);
         count.setText(ui.c.getString(R.string.trial_count, size, LIMIT));
         count.setTextColor(size > LIMIT ? 0xffad364b : ui.muted);
-        source.setText(ui.c.getString(R.string.trial_source, settings.sourceLabel()));
+        source.setText(ui.c.getString(R.string.trial_source, settings.sourceLabel(ui.c)));
         result.setTextColor(ui.muted);
-        result.setText(size > LIMIT ? "文字太长，请分段翻译。" : "译文将在这里显示");
+        result.setText(size > LIMIT ? ui.c.getString(R.string.text_too_long) : ui.c.getString(R.string.result_hint));
         copy.setVisibility(View.INVISIBLE);
-        copy.setText("复制译文");
+        copy.setText(R.string.copy_result);
         sheet.done.setEnabled(valid);
         sheet.done.setAlpha(valid ? 1 : .5f);
-        sheet.done.setText("翻译");
+        sheet.done.setText(R.string.translate_tab);
     }
 
     private void translate() {
@@ -143,28 +141,28 @@ final class TrialSheet {
                 .hideSoftInputFromWindow(input.getWindowToken(), 0);
         input.clearFocus();
         copy.setVisibility(View.INVISIBLE);
-        copy.setText("复制译文");
+        copy.setText(R.string.copy_result);
         result.setTextColor(ui.ink);
-        result.setText("正在本机翻译…");
+        result.setText(R.string.on_device);
         scroll.post(() -> scroll.smoothScrollTo(0, translation.getTop()));
         sheet.done.setEnabled(false);
-        sheet.done.setText("翻译中…");
+        sheet.done.setText(R.string.translating);
         job = engine.translate(input.getText().toString().trim(), settings, (text, done) -> {
             if (job.source != null)
-                source.setText(ui.c.getString(R.string.trial_source, Settings.name(job.source)));
+                source.setText(ui.c.getString(R.string.trial_source, Settings.name(ui.c, job.source)));
             result.setText(text);
             if (done) {
                 copy.setVisibility(job.hasTranslation ? View.VISIBLE : View.INVISIBLE);
                 job = null;
                 sheet.done.setEnabled(true);
-                sheet.done.setText("重新翻译");
+                sheet.done.setText(R.string.translate_again);
             }
         });
     }
 
     private void copy() {
         ui.c.getSystemService(ClipboardManager.class)
-                .setPrimaryClip(ClipData.newPlainText("译文", result.getText().toString()));
-        copy.setText("已复制");
+                .setPrimaryClip(ClipData.newPlainText(ui.c.getString(R.string.target), result.getText().toString()));
+        copy.setText(R.string.copied);
     }
 }

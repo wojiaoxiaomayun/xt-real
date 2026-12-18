@@ -63,11 +63,17 @@ final class AppPicker extends BaseAdapter {
     }
 
     AppPicker(Activity activity, Set<String> initial) {
+        this(activity, initial, false);
+    }
+
+    AppPicker(Activity activity, Set<String> initial, boolean speech) {
         this.activity = activity;
         pm = activity.getPackageManager();
         selected = new HashSet<>(initial);
-        sheet = new ChoiceSheet(activity, "选择翻译应用");
+        sheet = new ChoiceSheet(activity, speech ? activity.getString(R.string.choose_read_apps) : activity.getString(R.string.choose_translate_apps));
         ui = sheet.ui;
+        ui.add(sheet.body, ui.text(speech ? activity.getString(R.string.read_list_note)
+                : activity.getString(R.string.translate_list_note), 12, ui.muted, false), 0);
         LinearLayout bar = ui.box(true);
         bar.setBackground(ui.shape(ui.bg, 15));
         bar.setPadding(ui.dp(14), 0, ui.dp(4), 0);
@@ -82,7 +88,7 @@ final class AppPicker extends BaseAdapter {
         search.setTextSize(15);
         search.setTextColor(ui.ink);
         search.setHintTextColor(ui.muted);
-        search.setHint("搜索应用名称或包名");
+        search.setHint(activity.getString(R.string.search_apps));
         search.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         search.setImeOptions(EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
         search.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
@@ -90,14 +96,14 @@ final class AppPicker extends BaseAdapter {
         ui.pad(search, 10, 6);
         ui.expand(bar, search);
         TextView clear = ui.button("×", ui.muted, 0, () -> search.setText(""));
-        clear.setContentDescription("清空搜索");
+        clear.setContentDescription(activity.getString(R.string.clear_search));
         clear.setTextSize(20);
         clear.setVisibility(View.GONE);
         bar.addView(clear, ui.dp(44), ui.dp(44));
-        ui.add(sheet.body, bar, 0);
+        ui.add(sheet.body, bar, 10);
 
         LinearLayout tabs = ui.box(true);
-        allTab = ui.button("全部应用", ui.accent, 0, () -> filter(false));
+        allTab = ui.button(activity.getString(R.string.all_apps), ui.accent, 0, () -> filter(false));
         selectedTab = ui.button("", ui.muted, 0, () -> filter(true));
         ui.expand(tabs, allTab);
         ui.expand(tabs, selectedTab);
@@ -145,7 +151,7 @@ final class AppPicker extends BaseAdapter {
                 if (info.activityInfo.exported && seen.add(pkg))
                     found.add(new App(info.loadLabel(pm).toString(), pkg, info));
             }
-            Collator order = Collator.getInstance(Locale.CHINA);
+            Collator order = Collator.getInstance(activity.getResources().getConfiguration().getLocales().get(0));
             found.sort((a, b) -> order.compare(a.name, b.name));
             activity.runOnUiThread(() -> {
                 if (sheet.dialog.isShowing()) bind(found);
@@ -176,8 +182,8 @@ final class AppPicker extends BaseAdapter {
             if ((!selectedOnly || selected.contains(app.pkg)) && app.keyword.contains(query))
                 visible.add(app);
         }
-        empty.setText(apps == null ? "正在读取应用列表…" : !query.isEmpty() ? "没有匹配的应用"
-                : selectedOnly ? "还没有选择应用" : "未找到可打开的应用");
+        empty.setText(apps == null ? activity.getString(R.string.loading_apps) : !query.isEmpty() ? activity.getString(R.string.no_matches)
+                : selectedOnly ? activity.getString(R.string.no_selected) : activity.getString(R.string.no_apps));
         selectedTab.setText(activity.getString(R.string.selected_apps_count, selected.size()));
         styleTab(allTab, !selectedOnly);
         styleTab(selectedTab, selectedOnly);

@@ -1,6 +1,7 @@
 package dev.xt.real;
 
 import static dev.xt.real.Ui.*;
+import dev.xt.real.MainActivity.Page;
 
 import android.text.TextUtils;
 import android.view.Gravity;
@@ -9,16 +10,23 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import java.util.Set;
 
 final class HomeView {
     private final MainActivity activity;
     private final Ui ui;
+    private final Page page;
+    private final boolean speech;
     private final LinearLayout root, content;
-    private final TextView source, target, model, app, service, status, action, message, mode;
+    private TextView model, status, action, message;
+    private TextView source, target, language, speaker, speed;
+    private TextView service, apps, mode;
 
     @SuppressWarnings("deprecation")
-    HomeView(MainActivity activity) {
+    HomeView(MainActivity activity, Page page) {
         this.activity = activity;
+        this.page = page;
+        speech = page == Page.SPEECH;
         ui = new Ui(activity);
         root = ui.box(false);
         root.setBackgroundColor(ui.bg);
@@ -36,29 +44,96 @@ final class HomeView {
 
         LinearLayout header = ui.box(true);
         ImageView logo = new ImageView(activity);
-        logo.setImageDrawable(ui.bubble());
+        logo.setImageDrawable(speech ? ui.speechBubble() : ui.bubble());
         header.addView(logo, ui.dp(36), ui.dp(36));
-        TextView name = ui.text("随译", 24, ui.ink, true);
+        TextView name = ui.text(activity.getString(R.string.app_title), 24, ui.ink, true);
         ui.pad(name, 10, 0);
         ui.expand(header, name);
-        TextView about = ui.button("隐私与许可", ui.muted, 0, activity::about);
+        TextView about = ui.button(activity.getString(R.string.privacy), ui.muted, 0, activity::about);
         about.setTextSize(13);
         about.setPadding(ui.dp(8), 0, 0, 0);
         header.addView(about);
         ui.add(content, header, 0);
 
+        LinearLayout tabs = ui.box(true);
+        tabs.setBackground(ui.shape(ui.tint, 17));
+        ui.pad(tabs, 4, 4);
+        tab(tabs, activity.getString(R.string.translate_tab), Page.TRANSLATE);
+        tab(tabs, activity.getString(R.string.speech_tab), Page.SPEECH);
+        tab(tabs, activity.getString(R.string.settings_tab), Page.GENERAL);
+        ui.add(content, tabs, 8);
+
+        if (page == Page.GENERAL) generalSettings();
+        else featurePage();
+        activity.setContentView(root);
+    }
+
+    private void generalSettings() {
+        TextView heading = ui.text(activity.getString(R.string.service_appearance), 16, ui.ink, true);
+        heading.setAccessibilityHeading(true);
+        ui.add(content, heading, 20);
+        LinearLayout common = ui.box(false);
+        common.setBackground(ui.shape(WHITE, 21));
+        ui.add(content, common, 9);
+        service = row(common, R.drawable.ic_access, activity.getString(R.string.accessibility), activity::access);
+        divider(common, ui.line, 0);
+        row(common, R.drawable.ic_palette, activity.getString(R.string.theme), activity::selectTheme,
+                ui.deep, ui.end, ui.glow).setText(ui.theme.label);
+
+        TextView language = ui.text(activity.getString(R.string.app_language), 16, ui.ink, true);
+        language.setAccessibilityHeading(true);
+        ui.add(content, language, 20);
+        LinearLayout choices = ui.box(true);
+        choices.setBackground(ui.shape(WHITE, 20));
+        ui.pad(choices, 6, 6);
+        languageChoice(choices, AppLanguage.CHINESE, R.string.language_zh);
+        languageChoice(choices, AppLanguage.ENGLISH, R.string.language_en);
+        ui.add(content, choices, 9);
+    }
+
+    private void languageChoice(LinearLayout choices, String tag, int label) {
+        boolean active = AppLanguage.current(activity).equals(tag);
+        TextView button = ui.button(activity.getString(label), active ? ui.accent : ui.muted,
+                active ? ui.tint : 0, () -> AppLanguage.choose(activity, tag));
+        button.setSelected(active);
+        if (active) {
+            var check = activity.getDrawable(R.drawable.ic_check).mutate();
+            check.setTint(ui.accent);
+            check.setBounds(0, 0, ui.dp(18), ui.dp(18));
+            button.setCompoundDrawablesRelative(null, null, check, null);
+        }
+        ui.expand(choices, button);
+    }
+
+    private void featurePage() {
         LinearLayout hero = ui.box(false);
         hero.setBackground(ui.gradient(24));
         ui.pad(hero, 18, 15);
         LinearLayout direction = ui.box(true);
-        source = language(direction, "原文", true);
-        ImageView swap = icon(R.drawable.ic_swap, WHITE);
-        ui.pad(swap, 12, 12);
-        ui.touch(swap, 0x22ffffff, 24);
-        swap.setContentDescription("交换翻译方向");
-        swap.setOnClickListener(v -> activity.swap());
-        direction.addView(swap, ui.dp(48), ui.dp(48));
-        target = language(direction, "译文", false);
+        if (speech) {
+            LinearLayout info = ui.box(false);
+            ui.add(info, ui.text(activity.getString(R.string.reading_language), 13, ui.glow, true), 0);
+            LinearLayout current = ui.box(true);
+            language = ui.text("", 23, WHITE, true);
+            current.addView(language);
+            current.addView(icon(R.drawable.ic_down, ui.glow), ui.dp(20), ui.dp(20));
+            ui.add(info, current, 6);
+            ui.touch(direction, 0, 14);
+            direction.setOnClickListener(v -> activity.speechLanguages());
+            ui.expand(direction, info);
+            ImageView wave = new ImageView(ui.c);
+            wave.setImageResource(R.drawable.ic_voice_art);
+            direction.addView(wave, ui.dp(118), ui.dp(60));
+        } else {
+            source = language(direction, activity.getString(R.string.source), true);
+            ImageView swap = icon(R.drawable.ic_swap, WHITE);
+            ui.pad(swap, 12, 12);
+            ui.touch(swap, 0x22ffffff, 24);
+            swap.setContentDescription(activity.getString(R.string.swap));
+            swap.setOnClickListener(v -> activity.swap());
+            direction.addView(swap, ui.dp(48), ui.dp(48));
+            target = language(direction, activity.getString(R.string.target_caption), false);
+        }
         ui.add(hero, direction, 0);
         divider(hero, 0x30ffffff, 16);
         status = ui.text("", 13, blend(ui.glow, WHITE, .55f), false);
@@ -66,8 +141,8 @@ final class HomeView {
         ui.add(content, hero, 12);
 
         LinearLayout section = ui.box(true);
-        ui.expand(section, ui.text("屏幕翻译", 18, ui.ink, true));
-        TextView trial = ui.button("试译一句", ui.accent, 0, activity::trial);
+        ui.expand(section, ui.text(speech ? activity.getString(R.string.screen_speech) : activity.getString(R.string.screen_translation), 18, ui.ink, true));
+        TextView trial = ui.button(speech ? activity.getString(R.string.try_speech) : activity.getString(R.string.try_translation), ui.accent, 0, activity::trial);
         trial.setTextSize(14);
         trial.setPadding(ui.dp(8), 0, 0, 0);
         section.addView(trial);
@@ -75,22 +150,30 @@ final class HomeView {
 
         LinearLayout setup = ui.box(false);
         setup.setBackground(ui.shape(WHITE, 21));
-        model = row(setup, R.drawable.ic_model, "离线模型", activity::modelDialog);
+        model = row(setup, speech ? R.drawable.ic_wave : R.drawable.ic_model,
+                speech ? activity.getString(R.string.speech_model) : activity.getString(R.string.offline_model), activity::modelDialog);
+        if (speech) {
+            divider(setup, ui.line, 0);
+            LinearLayout controls = ui.box(true);
+            LinearLayout left = ui.box(false), right = ui.box(false);
+            speaker = row(left, R.drawable.ic_person, activity.getString(R.string.speaker), () -> activity.speechControl(false));
+            speed = row(right, R.drawable.ic_speed, activity.getString(R.string.rate), () -> activity.speechControl(true));
+            ui.expand(controls, left);
+            View split = new View(activity);
+            split.setBackgroundColor(ui.line);
+            controls.addView(split, ui.dp(1), ui.dp(38));
+            ui.expand(controls, right);
+            ui.add(setup, controls, 0);
+        }
         divider(setup, ui.line, 0);
-        app = row(setup, R.drawable.ic_apps, "翻译应用", activity::selectApp);
+        apps = row(setup, R.drawable.ic_apps, speech ? activity.getString(R.string.reading_apps) : activity.getString(R.string.translation_apps), () -> activity.selectApp(speech));
         divider(setup, ui.line, 0);
-        service = row(setup, R.drawable.ic_access, "无障碍服务", activity::access);
-        divider(setup, ui.line, 0);
-        mode = row(setup, R.drawable.ic_touch, "翻译方式", activity::selectMode);
-        divider(setup, ui.line, 0);
-        TextView theme = row(setup, R.drawable.ic_palette, "主题配色", activity::selectTheme,
-                ui.deep, ui.end, ui.glow);
-        theme.setText(ui.theme.label);
+        mode = row(setup, R.drawable.ic_touch, speech ? activity.getString(R.string.reading_mode) : activity.getString(R.string.translation_mode), () -> activity.selectMode(speech));
         ui.add(content, setup, 4);
 
         message = ui.text("", 13, 0xff98392c, false);
         ui.add(content, message, 12);
-        TextView credit = ui.text("Powered by VoxNexus", 12, ui.muted, false);
+        TextView credit = ui.text(speech ? "Powered by Gradium Phonon" : "Powered by VoxNexus", 12, ui.muted, false);
         credit.setGravity(Gravity.CENTER);
         ui.add(content, credit, 10);
 
@@ -103,10 +186,20 @@ final class HomeView {
         LinearLayout note = ui.box(true);
         note.setGravity(Gravity.CENTER);
         note.addView(icon(R.drawable.ic_lock, ui.muted), ui.dp(14), ui.dp(14));
-        note.addView(ui.text("  仅在本机翻译，不保存聊天记录", 12, ui.muted, false));
+        note.addView(ui.text("  " + activity.getString(speech ? R.string.speech_note : R.string.translation_note), 12, ui.muted, false));
         ui.add(bottom, note, 10);
         ui.add(root, bottom, 0);
-        activity.setContentView(root);
+    }
+
+    private void tab(LinearLayout tabs, String label, Page target) {
+        boolean selected = page == target;
+        TextView tab = ui.button(label, selected ? ui.accent : ui.muted, selected ? WHITE : 0,
+                () -> activity.showPage(target));
+        ui.pad(tab, 3, 8);
+        tab.setMinHeight(ui.dp(42));
+        tab.setSelected(selected);
+        if (selected) tab.setElevation(ui.dp(1));
+        ui.expand(tabs, tab);
     }
 
     private ImageView icon(int resource, int color) {
@@ -135,10 +228,10 @@ final class HomeView {
         LinearLayout choice = ui.box(true);
         choice.setGravity(Gravity.CENTER);
         TextView value = ui.text("", 20, WHITE, true);
-        value.setMaxLines(1);
+        value.setMaxLines(2);
         value.setAutoSizeTextTypeUniformWithConfiguration(12, 20, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
         value.setGravity(Gravity.CENTER);
-        choice.addView(value, new LinearLayout.LayoutParams(WRAP, ui.dp(34)));
+        choice.addView(value, new LinearLayout.LayoutParams(0, ui.dp(46), 1));
         choice.setPadding(ui.dp(16), 0, 0, 0);
         choice.addView(icon(R.drawable.ic_down, ui.glow), ui.dp(16), ui.dp(16));
         ui.add(column, choice, 5);
@@ -176,26 +269,51 @@ final class HomeView {
         return detail;
     }
 
-    void update(Settings s, String appName, boolean authorized, Engine engine) {
+    void update(Settings s, boolean authorized, Engine engine) {
+        if (page == Page.GENERAL) {
+            service.setText(authorized ? activity.getString(R.string.access_on) : activity.getString(R.string.authorize));
+            return;
+        }
+        Set<String> selected = s.apps(speech);
+        String appName = activity.appSummary(selected);
+        apps.setText(appName);
+        mode.setText(s.mode(speech).label(speech));
         boolean installed = ModelFile.ready(activity), loading = engine.progress >= 0;
         boolean active = s.enabled && authorized;
-        source.setText(s.sourceLabel());
-        target.setText(Settings.name(s.to));
-        mode.setText(s.mode.label);
-        String state = active ? "●  已开启" : "○  未开启";
-        status.setText(activity.getString(R.string.home_status, state, s.mode.hint));
-        model.setText(loading ? "正在导入并校验  " + engine.progress + "%" :
-                installed ? "VoxNexus-MT 0.6B  ·  已校验" : "VoxNexus-MT 0.6B  ·  待导入");
-        app.setText(s.apps.isEmpty() ? "选择聊天应用，支持多选" : appName);
-        service.setText(authorized ? "已开启" : "在系统设置中授权");
-        message.setVisibility(engine.importError == null ? View.GONE : View.VISIBLE);
-        message.setText(engine.importError);
+        if (speech) {
+            installed = s.voice.ready(activity);
+            loading = engine.speechProgress >= 0;
+            active = s.speechEnabled && authorized;
+            language.setText(s.voice.language);
+            speaker.setText(Speaker.selected(activity, s.voice).displayName(activity));
+            speed.setText(Speaker.rateLabel(Speaker.rate(activity)));
+            model.setText(loading ? activity.getString(R.string.processing_files) : installed
+                    ? s.voice.label + "  ·  " + activity.getString(s.voice.language)
+                    : activity.getString(R.string.model_pending, s.voice.label));
+        } else {
+            source.setText(s.sourceLabel(activity));
+            target.setText(Settings.name(activity, s.to));
+            model.setText(loading ? activity.getString(R.string.importing_progress, engine.progress) :
+                    installed ? activity.getString(R.string.model_verified) : activity.getString(R.string.model_missing));
+        }
+        String state = active ? activity.getString(R.string.active) : activity.getString(R.string.inactive);
+        status.setText(activity.getString(R.string.home_status, state, activity.getString(s.mode(speech).hint(speech))));
+        String error = engine.errorMessage(activity, speech);
+        message.setVisibility(error == null ? View.GONE : View.VISIBLE);
+        message.setText(error);
         action.setEnabled(!loading || active);
         action.setAlpha(action.isEnabled() ? 1f : .65f);
-        action.setText(active ? "暂停翻译" : loading ? "正在导入  " + engine.progress + "%" :
-                !installed ? "导入离线模型" : s.apps.isEmpty() ? "选择翻译应用" :
-                !authorized ? "开启无障碍服务" : s.apps.size() > 1 ? "开始翻译 · " + s.apps.size() + " 个应用" :
-                        "开始翻译并打开 " + appName);
+        int progress = speech ? engine.speechProgress : engine.progress;
+        if (active) action.setText(speech ? R.string.pause_reading : R.string.pause_translation);
+        else if (loading) action.setText(activity.getString(R.string.processing_progress, progress));
+        else if (!installed) action.setText(speech
+                ? activity.getString(R.string.import_speech, activity.getString(s.voice.language))
+                : activity.getString(R.string.import_translation));
+        else if (selected.isEmpty()) action.setText(speech ? R.string.choose_read_apps : R.string.choose_translate_apps);
+        else if (!authorized) action.setText(R.string.enable_access);
+        else if (selected.size() > 1) action.setText(activity.getResources().getQuantityString(
+                speech ? R.plurals.start_read_many : R.plurals.start_translate_many, selected.size(), selected.size()));
+        else action.setText(activity.getString(speech ? R.string.start_read_one : R.string.start_translate_one, appName));
         ui.touch(action, active ? ui.ink : ui.accent, 15);
     }
 }

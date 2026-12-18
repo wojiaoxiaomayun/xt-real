@@ -14,6 +14,7 @@ import android.view.ViewConfiguration;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.ImageButton;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -21,6 +22,7 @@ import android.widget.Toast;
 final class ManualOverlay {
     interface Listener {
         void onStartPicking();
+        void onStartSpeaking();
         void onPick(int screenX, int screenY);
         void onCancelPicking();
     }
@@ -28,7 +30,9 @@ final class ManualOverlay {
     private final Ui ui;
     private final WindowManager wm;
     private final Listener listener;
-    private final ImageButton button;
+    private final ImageButton button, speaker;
+    private final LinearLayout pair;
+    private View dock;
     private final FrameLayout picker;
     private final TextView hint;
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -45,15 +49,43 @@ final class ManualOverlay {
         position.gravity = Gravity.TOP | Gravity.END;
         position.x = ui.dp(8);
         position.y = context.getResources().getDisplayMetrics().heightPixels / 3;
-        button = new ImageButton(context, null, 0);
-        button.setImageDrawable(ui.bubble());
-        button.setOnClickListener(v -> activate());
-        ui.touch(button, ui.accent, 26);
-        ui.pad(button, 0, 0);
-        button.setContentDescription("点选消息翻译");
-        button.setElevation(ui.dp(5));
+        pair = ui.box(false);
+        pair.setClipChildren(false);
+        button = control(context, false);
+        speaker = control(context, true);
+        picker = new FrameLayout(context);
+        picker.setBackgroundColor(0x22000000 | (ui.deep & 0xffffff));
+        hint = ui.button(ui.c.getString(R.string.pick_translation), WHITE, ui.deep, this::cancel);
+        FrameLayout.LayoutParams hintParams = new FrameLayout.LayoutParams(WRAP, WRAP,
+                Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        hintParams.topMargin = ui.dp(8);
+        picker.addView(hint, hintParams);
+        picker.setOnTouchListener((v, e) -> {
+            if (e.getActionMasked() == MotionEvent.ACTION_UP && picking) {
+                int x = Math.round(e.getRawX()), y = Math.round(e.getRawY());
+                dismiss();
+                listener.onPick(x, y);
+            } else if (e.getActionMasked() == MotionEvent.ACTION_CANCEL
+                    || e.getActionMasked() == MotionEvent.ACTION_POINTER_DOWN) cancel();
+            return true;
+        });
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private ImageButton control(Context context, boolean speech) {
+        ImageButton control = new ImageButton(context, null, 0);
+        control.setImageDrawable(speech ? ui.speechBubble() : ui.bubble());
+        control.setOnClickListener(v -> {
+            if (!visible || picking) return;
+            if (speech) listener.onStartSpeaking();
+            else listener.onStartPicking();
+        });
+        ui.touch(control, ui.accent, 26);
+        ui.pad(control, 0, 0);
+        control.setContentDescription(speech ? ui.c.getString(R.string.bubble_speech) : ui.c.getString(R.string.bubble_translation));
+        control.setElevation(ui.dp(5));
         int slop = ViewConfiguration.get(context).getScaledTouchSlop();
-        button.setOnTouchListener(new View.OnTouchListener() {
+        control.setOnTouchListener(new View.OnTouchListener() {
             int start;
             float down;
             boolean moved;
@@ -72,9 +104,9 @@ final class ManualOverlay {
                             v.setPressed(false);
                         }
                         if (moved && visible) {
-                            int limit = v.getResources().getDisplayMetrics().heightPixels - ui.dp(112);
+                            int limit = v.getResources().getDisplayMetrics().heightPixels - position.height - ui.dp(60);
                             position.y = Math.max(0, Math.min(limit, start + dy));
-                            wm.updateViewLayout(button, position);
+                            wm.updateViewLayout(dock, position);
                         }
                         break;
                     case MotionEvent.ACTION_UP:
@@ -89,29 +121,13 @@ final class ManualOverlay {
             }
         });
 
-        picker = new FrameLayout(context);
-        picker.setBackgroundColor(0x22000000 | (ui.deep & 0xffffff));
-        hint = ui.button("点一下要翻译的文字　 ·　取消 ×", WHITE, ui.deep, this::cancel);
-        FrameLayout.LayoutParams hintParams = new FrameLayout.LayoutParams(WRAP, WRAP,
-                Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-        hintParams.topMargin = ui.dp(8);
-        picker.addView(hint, hintParams);
-        picker.setOnTouchListener((v, e) -> {
-            if (e.getActionMasked() == MotionEvent.ACTION_UP && picking) {
-                int x = Math.round(e.getRawX()), y = Math.round(e.getRawY());
-                dismiss();
-                listener.onPick(x, y);
-            } else if (e.getActionMasked() == MotionEvent.ACTION_CANCEL
-                    || e.getActionMasked() == MotionEvent.ACTION_POINTER_DOWN) cancel();
-            return true;
-        });
+        return control;
     }
 
     private WindowManager.LayoutParams params(int w, int h) {
         return new WindowManager.LayoutParams(w, h,
                 WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_SECURE
-                        | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
                 PixelFormat.TRANSLUCENT);
     }
 
@@ -120,25 +136,35 @@ final class ManualOverlay {
             wm.addView(view, params);
             return true;
         } catch (WindowManager.BadTokenException | SecurityException failure) {
-            Toast.makeText(ui.c, "随译浮窗不可用，请重新开启无障碍服务", Toast.LENGTH_SHORT).show();
+            Toast.makeText(ui.c, ui.c.getString(R.string.overlay_unavailable), Toast.LENGTH_SHORT).show();
             return false;
         }
     }
 
-    void show() {
-        if (!visible) visible = add(button, position);
+    void show(boolean translate, boolean speech) {
+        if (visible || (!translate && !speech)) return;
+        pair.removeAllViews();
+        position.height = ui.dp(52);
+        if (translate && speech) {
+            pair.addView(button, MATCH, ui.dp(52));
+            LinearLayout.LayoutParams below = new LinearLayout.LayoutParams(MATCH, ui.dp(52));
+            below.topMargin = ui.dp(10);
+            pair.addView(speaker, below);
+            position.height = 2 * ui.dp(52) + below.topMargin;
+            dock = pair;
+        } else dock = speech ? speaker : button;
+        position.y = Math.max(0, Math.min(position.y,
+                ui.c.getResources().getDisplayMetrics().heightPixels - position.height - ui.dp(60)));
+        visible = add(dock, position);
     }
 
-    private void activate() {
-        if (visible && !picking) listener.onStartPicking();
-    }
-
-    void showPicker(boolean combined) {
+    void showPicker(boolean combined, boolean speech) {
         if (!visible || picking) return;
+        hint.setText(speech ? ui.c.getString(R.string.pick_speech) : ui.c.getString(R.string.pick_translation));
         hint.setVisibility(combined ? View.GONE : View.VISIBLE);
         picking = add(picker, params(MATCH, MATCH));
         if (picking) {
-            button.setVisibility(View.INVISIBLE);
+            dock.setVisibility(View.INVISIBLE);
             main.postDelayed(timeout, 10000);
         }
     }
@@ -156,13 +182,13 @@ final class ManualOverlay {
         main.removeCallbacks(timeout);
         picking = false;
         wm.removeViewImmediate(picker);
-        button.setVisibility(View.VISIBLE);
+        dock.setVisibility(View.VISIBLE);
     }
 
     void hide() {
         dismiss();
         if (visible) {
-            wm.removeViewImmediate(button);
+            wm.removeViewImmediate(dock);
             visible = false;
         }
     }

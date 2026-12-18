@@ -48,7 +48,7 @@ final class ChoiceSheet {
         ui.expand(header, heading);
         TextView close = ui.button("×", ui.muted, ui.bg, dialog::dismiss);
         close.setTextSize(22);
-        close.setContentDescription("关闭");
+        close.setContentDescription(ui.c.getString(R.string.close));
         ui.pad(close, 0, 0);
         ui.touch(close, ui.bg, 20);
         header.addView(close, ui.dp(40), ui.dp(40));
@@ -57,7 +57,7 @@ final class ChoiceSheet {
         LinearLayout.LayoutParams middle = new LinearLayout.LayoutParams(MATCH, WRAP, 1);
         middle.topMargin = ui.dp(16);
         root.addView(body, middle);
-        done = ui.button("完成", WHITE, ui.accent, dialog::dismiss);
+        done = ui.button(ui.c.getString(R.string.done), WHITE, ui.accent, dialog::dismiss);
         done.setTextSize(16);
         done.setMinHeight(ui.dp(52));
         ui.add(root, done, 16);
@@ -97,7 +97,7 @@ final class ChoiceSheet {
         ui.pad(mark, 2, 2);
     }
 
-    void modes(Settings.Mode initial, Consumer<Settings.Mode> save) {
+    void modes(Settings.Mode initial, boolean speech, Consumer<Settings.Mode> save) {
         ScrollView scroll = new ScrollView(ui.c);
         scroll.setVerticalScrollBarEnabled(false);
         LinearLayout options = ui.box(false);
@@ -105,7 +105,7 @@ final class ChoiceSheet {
         body.addView(scroll, MATCH, WRAP);
         Settings.Mode[] selected = {initial};
         for (Settings.Mode mode : Settings.Mode.values()) {
-            ModeRow row = new ModeRow(mode);
+            ModeRow row = new ModeRow(mode, speech);
             row.bind(mode == initial);
             row.setOnClickListener(v -> {
                 selected[0] = mode;
@@ -123,7 +123,7 @@ final class ChoiceSheet {
         private final ImageView icon, mark;
         private final TextView name;
 
-        ModeRow(Settings.Mode mode) {
+        ModeRow(Settings.Mode mode, boolean speech) {
             super(ui.c);
             setGravity(Gravity.CENTER_VERTICAL);
             ui.pad(this, 14, 16);
@@ -133,13 +133,13 @@ final class ChoiceSheet {
             addView(icon, ui.dp(42), ui.dp(42));
             LinearLayout labels = ui.box(false);
             ui.pad(labels, 12, 0);
-            name = ui.text(mode.label, 16, ui.ink, true);
+            name = ui.text(ui.c.getString(mode.label(speech)), 16, ui.ink, true);
             ui.add(labels, name, 0);
-            ui.add(labels, ui.text(mode.description, 13, ui.muted, false), 5);
+            ui.add(labels, ui.text(ui.c.getString(mode.description(speech)), 13, ui.muted, false), 5);
             ui.expand(this, labels);
             mark = new ImageView(ui.c);
             addView(mark, ui.dp(22), ui.dp(22));
-            setContentDescription(mode.label + "，" + mode.description);
+            setContentDescription(name.getText() + ". " + ui.c.getString(mode.description(speech)));
         }
 
         void bind(boolean selected) {

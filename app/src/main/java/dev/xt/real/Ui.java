@@ -54,10 +54,18 @@ final class Ui {
     }
 
     Drawable bubble() {
+        return floatingIcon(R.drawable.ic_floating_translate);
+    }
+
+    Drawable speechBubble() {
+        return floatingIcon(R.drawable.ic_floating_speech);
+    }
+
+    private Drawable floatingIcon(int icon) {
         GradientDrawable base = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
                 new int[]{blend(end, glow, .35f), accent, deep});
         base.setShape(GradientDrawable.OVAL);
-        return new LayerDrawable(new Drawable[]{base, c.getDrawable(R.drawable.ic_floating_translate)});
+        return new LayerDrawable(new Drawable[]{base, c.getDrawable(icon)});
     }
 
     int dp(int v) { return Math.round(v * c.getResources().getDisplayMetrics().density); }
