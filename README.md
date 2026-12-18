@@ -1,80 +1,156 @@
-# 随译 · Android 屏幕翻译
+# XtReal (随译) · Offline screen translation and text-to-speech for Android
 
-适用于 Android 9 及以上的 ARM64 手机。应用包名为 `dev.xt.real`。随译只在你主动操作时翻译。首次使用默认英语译简体中文。
+**English** · [简体中文](./README.zh-CN.md)
 
-## 翻译方式
+Translate a message or listen to the original text without leaving the app you're using. Tap the translation bubble or the speaker, then choose the text. You can also copy a passage and tap **Paste**. Everything runs on your phone.
 
-- **仅手动**　点悬浮按钮，再点要翻译的消息。也可以长按或三击消息。点选支持历史消息和左右两侧气泡。
-- **选中文本翻译**　选中一段可见的非输入框文字，再点右侧双气泡按钮。旧版的自动模式升级后使用此模式。
-- **点选 + 粘贴**　点浮钮后，直接点消息就翻译那条消息，有可读取的选区时优先翻译该消息的选区。也可以事先复制文字，点浮钮后直接点「粘贴」。点粘贴会立即退出点选，译文显示在原浮窗里。长按复制不会发起翻译。
+XtReal supports **ARM64 phones running Android 9 or later**. Translation and speech work independently. Import the models you need, then choose which apps can show each floating button. The APK includes a small fastText language detector. Translation models, speech models and additional voices are separate downloads.
 
-在首页点「翻译方式」，选中所需方式后点「完成」。三种方式都可以拖动双气泡按钮调整高度。新消息不会触发翻译。关闭面板不会保存未确认的选择。
+<p align="center">
+  <a href="./docs/screenshots/en/translate.png"><img src="./docs/screenshots/en/translate.png" width="32%" alt="Translate English to Simplified Chinese by tapping or pasting text"></a>
+  <a href="./docs/screenshots/en/read-aloud.png"><img src="./docs/screenshots/en/read-aloud.png" width="32%" alt="Read English aloud with the Easton voice at 1.2× speed"></a>
+  <a href="./docs/screenshots/en/settings.png"><img src="./docs/screenshots/en/settings.png" width="32%" alt="Settings for accessibility, color theme and app language"></a>
+</p>
 
-## 其他功能
+<details>
+<summary>See a sample translation, available voices and color themes</summary>
 
-- **主题配色**　首页点「主题配色」，可预览海岸蓝、鸢尾紫、蔷薇粉、琥珀橙、松石青和石墨灰。点「完成」后，首页、试译面板、浮钮和译文浮窗会一起换色。
-- **试译一句**　输入或粘贴原文后点「翻译」，在同一面板查看和复制译文。修改原文会取消未完成的翻译并清空旧结果。
+<p align="center">
+  <a href="./docs/screenshots/en/translation-example.png"><img src="./docs/screenshots/en/translation-example.png" width="32%" alt="Sample translation of a coffee invitation from English to Chinese"></a>
+  <a href="./docs/screenshots/en/voices.png"><img src="./docs/screenshots/en/voices.png" width="32%" alt="English voice picker with Easton selected"></a>
+  <a href="./docs/screenshots/en/themes.png"><img src="./docs/screenshots/en/themes.png" width="32%" alt="Six color themes with Rose selected"></a>
+</p>
 
-- **多个应用**　在「翻译应用」中按名称或包名搜索，勾选应用后可点「已选」核对名单。点「完成」保存。更改名单后请重新开始翻译。随译只处理当前前台的已选应用，切换应用时清空译文。
-- **原文语言识别**　点击首页原文语言。只勾一种时固定源语言，勾选多种时在候选语言中识别，也可以点「自动识别全部支持的语言」。只有你发起翻译后才会识别语言。极短句、混合语言、专名和简繁体可能误判。fastText 不区分简繁体，需指定书写变体时请单选。模型支持 33 种语言和书写变体。
-- **系统选词菜单**　若应用支持 Android 系统选词菜单，选中文字后也可在菜单或「更多」里点「随译」。此入口只处理你主动传入的片段，无需开启无障碍服务，不会替换原文。应用自绘菜单可能不提供该入口，也可能不向无障碍服务公开选区。
+</details>
 
-## 在微信里翻译一条消息
+## Quick start
 
-使用同一签名升级时请直接覆盖安装，保留已导入的模型。在随译首页的「翻译应用」中勾选微信，选择「仅手动」，确认无障碍服务已开启，再开始翻译。已启动时可直接回到微信。
+1. Install the preview APK (`dist/XtReal-0.3.0-arm64.apk`, package `dev.xt.real`). To build it from source, see [Build and test](#build-and-test).
+2. Choose [Translation](#translation) or [Text-to-speech](#text-to-speech), import a model and try a sample. Both sample panels work without accessibility access.
+3. To use a floating button, choose the apps where you want it to appear. Open **Settings → Accessibility service** (通用设置 → 无障碍服务), review the disclosure and enable **XtReal · Translate and read aloud** (随译 · 翻译与朗读) in Android settings.
+4. Return to the feature tab, tap **Start** and confirm. Drag a floating button up or down to reposition it. You can pause either feature from its tab.
 
-- **点选**。点屏幕右侧的双气泡按钮，再点消息文字中央。选择层只接收下一次点按，点顶部提示可取消，10 秒后自动关闭。
-- **长按**。长按一条文字消息。如果微信弹出操作菜单，随译不会代你关闭菜单。
-- **三击**。在 0.8 秒内快速连点同一条消息三次。若微信自行处理双击或长按，可能收不到完整事件，建议改用点选。
+Open **Settings → App language** (通用设置 → 界面语言) and tap **English** or **简体中文**. The app initially uses your device language when supported. Your choice is saved separately from the translation direction and the reading language.
 
-手动翻译支持历史消息和左右两侧气泡。点在文字边缘时，随译会检查附近 8 dp 内是否只有一个候选。两条消息之间的空隙可能无法判断，请尽量点文字中央。如果看不到浮钮，请检查已启动翻译、所选应用和模式，必要时在系统中重新开启随译无障碍服务。
+| Tab | What you can change |
+| --- | --- |
+| Translate (翻译) | Source and target languages, model, apps (翻译应用) and translation mode (翻译方式) |
+| Read aloud (语音合成) | Language pack, voice, speed, apps (朗读应用) and reading mode (朗读方式) |
+| Settings (通用设置) | Accessibility service (无障碍服务), color theme (主题配色) and app language (界面语言) |
 
-### 微信选中了文字但随译读不到
+Each feature has its own app list. Search by name or package ID, check **Selected** (已选) and tap **Done** (完成). Changing a list pauses only that feature. Apps on both lists can show both buttons. When upgrading from a version with a shared list, both features inherit your previous choices.
 
-微信 8.0.81 在一台 Android API 37 手机上显示了选区手柄和菜单，但多次向无障碍服务返回大小为 0、没有子节点的窗口。此时无法从坐标还原原文。手动操作遇到空窗口时，随译会在 150 毫秒后重试一次。
+## Translation
 
-在「点选 + 粘贴」模式下，可在微信长按消息、调整选区、点「复制」，再点双气泡按钮 →「粘贴」。其他模式读不到文字时也会提供「粘贴」。进度和译文在原浮窗里显示，微信保持在前台。点 × 收起浮窗。只有点「粘贴」才读取一次剪贴板，不在后台监听，跳过标记为敏感的内容。原文超过 2000 个 UTF-16 代码单元时请分段复制。
+### Import the translation model
 
-## 安装和使用
+1. Open the [VoxNexus model card](https://huggingface.co/voxnexusai/VoxNexus-MT-0.6B-GGUF) in a browser. Sign in and review the access terms. Once you have access, download `VoxNexus-MT-0.6B-Q4_0.gguf` (about 346 MiB) from [Files](https://huggingface.co/voxnexusai/VoxNexus-MT-0.6B-GGUF/tree/main).
+2. On the **Translate** tab, tap **Import translation model → Choose file** (导入离线模型 → 选择文件). Allow about 400 MB of extra space for the private copy. XtReal checks the SHA-256 digest before replacing an installed model.
+3. Open **Try translation** (试译一句), use the English sample or enter your own text, then tap **Translate** (翻译). The first request loads the model and may take longer. You can copy the result in the same panel. Editing the input cancels a pending request and clears the previous result.
 
-1. 将 `dist/XtReal-0.3.0-arm64.apk` 传到手机并安装。预览版使用本机 Android 测试签名，已关闭调试。无需给应用联网、读取所有文件或普通悬浮窗权限。
-2. 用手机浏览器前往 [VoxNexus 模型页](https://huggingface.co/voxnexusai/VoxNexus-MT-0.6B-GGUF)，登录并自行审阅访问条件。取得访问权后，在 [Files](https://huggingface.co/voxnexusai/VoxNexus-MT-0.6B-GGUF/tree/main) 下载 `VoxNexus-MT-0.6B-Q4_0.gguf`，约 346 MiB。APK 不含模型权重。
-3. 打开随译，点「导入离线模型」→「选择文件」，选中手机里的 GGUF。请另外留出约 400 MB 空间用于私有副本。导入时按模型卡公布的 SHA-256 校验，失败会保留原有模型。
-4. 点「试译一句」检查本机推理。可直接使用英语示例。第一次加载通常更慢，这一步无需无障碍权限。
-5. 点「翻译应用」，勾选愿意让随译读取的应用。点「无障碍服务」，阅读用途说明后在系统设置中手动开启「随译 · 屏幕翻译」。回到首页，点「开始翻译」，确认后进入聊天。
-6. 拖动标题调整浮窗高度，长译文可上下滚动。点 × 隐藏当前译文，回随译首页可暂停整个服务的翻译功能。
+Tap the source language to pick one language, limit detection to several candidates or enable detection across all supported languages. Detection runs only when you request a translation. The app offers 33 language and script choices. Short messages, mixed languages and names can confuse detection. Select Simplified or Traditional Chinese explicitly when the distinction matters.
 
-## 隐私与识别范围
+### Choose a translation mode
 
-- 屏幕翻译服务启动后只订阅所选应用的窗口、内容变化和滚动事件，并按模式订阅选区变化、点击及长按事件。三种模式都只在用户触发时获取要翻译的文字。服务通过包名和活动窗口限制读取范围，所选应用的其他页面也可能出现符合条件的文字。
-- 屏幕读取仅处理暴露给无障碍的可见文本。跳过密码、输入框、隐藏节点以及系统标记为敏感的节点。手动粘贴和系统选词菜单只处理用户主动提供的片段。聊天内容短暂保存在内存中，不保存到文件，不写入日志，不上传。切换应用、锁屏或暂停会撤下浮窗并清空任务。没有截图、OCR、通知读取、自动发送或点击功能。
-- 自绘、受保护或把整段聊天合并成一个节点的页面可能无法识别。单次最多处理 2000 个 UTF-16 代码单元，模型也有独立的 token 上限。两分钟空闲后释放模型，实际延迟受设备和消息长度影响。
+Open **Translation mode** (翻译方式), choose a mode and tap **Done** (完成). Closing the sheet discards unconfirmed changes. New messages never trigger a translation.
 
-## 构建与测试
+| Mode | How to use it |
+| --- | --- |
+| Manual (仅手动) | Tap the translation bubble, then tap a message. You can also long-press or triple-tap the message. |
+| Translate selection (选中文本翻译) | Select visible text outside an input field, then tap the translation bubble. Older automatic modes migrate to this mode. |
+| Tap or paste (点选 + 粘贴) | Tap the bubble, then tap a message or choose **Paste** (粘贴). A readable selection in that message takes priority. Paste exits picking immediately and shows the result in the same overlay. |
 
-当前 Windows 工作区已在 `.local` 下准备本地构建工具。用 PowerShell 执行 `./Build-Preview.ps1` 可运行测试、Lint、构建并复制 APK 到 `dist`。其他电脑需安装 JDK 17、Android SDK Platform 35、Build Tools 35.0.0、NDK 28.2.13676358 和 CMake 3.22.1，设置 `ANDROID_HOME` 或在 Android Studio 打开项目。Gradle Wrapper 使用 8.11.1。
+Drag the title bar to move the result, scroll through long translations and tap **×** to dismiss it. In apps that support Android's text selection menu, you can also select text and choose **XtReal** (随译) under **More**. That action receives only the selected passage, leaves the original text unchanged and works without the accessibility service.
+
+### Using WeChat
+
+Add WeChat to **Translation apps** (翻译应用) and start translation. In Manual mode, tap the floating bubble and aim for the middle of the message. This works with older messages on either side of the conversation. The picker accepts one tap and closes after 10 seconds. Tap the prompt to cancel.
+
+A triple-tap requires three taps on the same message within 0.8 seconds. WeChat may consume gestures or open its own menu on a long press. If that happens, use the floating button. Near a text boundary, XtReal accepts a nearby candidate within 8 dp only when the match is unambiguous.
+
+**If a visible selection returns no text**, use **Tap or paste**. Long-press the message, adjust the selection, copy it, tap the translation bubble and choose **Paste**. Other modes also offer Paste when reading fails. The progress indicator and result stay in the original overlay.
+
+During testing on Android API 37, WeChat 8.0.81 sometimes exposed an empty, zero-size accessibility window even while selection handles were visible. XtReal retries once after 150 ms. If the window stays empty, coordinates alone cannot recover the text.
+
+## Text-to-speech
+
+### Choose a language pack
+
+On the **Read aloud** tab, tap **Reading language** (朗读语言). English supports two models. To find files for another language, select it and tap **View model files** (查看模型文件).
+
+| English model | Installed size | Download and license |
+| --- | --- | --- |
+| Phonon 31M | About 62 MiB | [Model files](https://huggingface.co/gradium/phonon-31m-en/tree/0a1604157a6c659480e779361a61f809451d0d49) · Apache 2.0 |
+| Phonon 40M | About 72 MiB | [Model files](https://huggingface.co/gradium/phonon-40m-en/tree/7f272ab628805f627d4551034d9b7be3555723e9) · CC BY-NC 4.0 · Sign in and accept the access terms |
+
+Phonon 31M has six Transformer layers and 40M has nine. Sound and latency depend on the device, voice and text. Separate 40M packs are available for Arabic, Dutch, Finnish, French, German, Hindi, Italian, Japanese, Korean, Norwegian, Polish, Portuguese, Spanish and Swedish.
+
+Use the native [Gradium Android CPU runtime](https://github.com/gradium-ai/xn-ptts/tree/0fbffa0444ec0b55190dc26397d476887fa16227/android) format. The split Arm Compute Flow package is incompatible.
+
+1. Tap **Choose local files** (选择本地文件). Select `config.json`, `tokenizer.json`, `model.q8.gguf` and `default-voice.safetensors` together, or import a ZIP containing those four files, such as `Phonon-31M-English.zip`.
+2. Open **Try reading** (试读一句) and tap **Start reading** (开始朗读). You can enter or paste a sample in the selected language. Editing the sample, closing the panel or leaving the page stops playback.
+3. Choose **Reading apps** (朗读应用) and **Reading mode** (朗读方式). After enabling the accessibility service, start reading from the speech tab.
+
+The default **Tap or paste** mode lets you tap the speaker and then tap text or choose **Paste**. **Tap to read** (点选朗读) lets you point to text after tapping the speaker. **Read selection** (选中文本朗读) reads your selection when you tap the speaker. Long presses and triple-taps never start speech.
+
+Audio plays through the current media output. Tap **Stop** (停止) or **×** to end playback. Switching apps or locking the screen also stops it. XtReal streams 24 kHz mono audio and saves no recordings.
+
+Open **Speech model** (语音模型) to switch or delete a model. Once a sample plays correctly, you can remove the downloaded ZIP to save space. Deleting an installed speech model removes only its private copy and leaves the translation model and original download in place.
+
+### Voices and speed
+
+- **Speed** (语速) ranges from 0.5× to 2.0× in 0.1× steps. The default is 1.0×. Samples and floating buttons use the same speed.
+- Each language model includes a default voice. Open **Voice → Import voices** (发音人 → 导入音色) to add a ZIP or individual files from the [Gradium voice catalog](https://huggingface.co/gradium/phonon-voices). A voice requires a matching language model.
+- `Phonon-Voices-English.zip` contains Zoey, Easton, Maeve and Alfie. `Phonon-Voices-All.zip` contains 34 voices across 15 languages, including those four. The [voice manifest](./app/src/main/assets/phonon-speakers.tsv) lists 153 supported voices and their SHA-256 digests from [Gradium Phonon Voices](https://huggingface.co/gradium/phonon-voices/tree/48cc4f312168a83651a71485b58640f09ad4bc36) under Apache 2.0.
+- Tap **Preview** (试听) to listen, **Done** (完成) to save or **×** to discard changes. The app remembers a voice for each language. Both English models share the same voice selection.
+
+## Appearance and privacy
+
+Under **Settings → Color theme** (通用设置 → 主题配色), preview one of six palettes and tap **Done** to apply it to the app, panels and floating buttons.
+
+**Screenshots, screen recordings and screen sharing can include the floating buttons, original text and translations.** Check for private information before sharing.
+
+- The accessibility service monitors window, content and scroll events for selected apps. Depending on the mode, it also listens for selection changes, taps and long presses. It checks the active window and package before reading text in response to your action. Other screens in an allowed app can also expose readable text.
+- XtReal skips password fields, editable inputs, hidden nodes and nodes marked sensitive by Android. It reads the clipboard once when you tap **Paste**, skips clips marked sensitive and never monitors the clipboard in the background.
+- Chat text stays in memory during processing. XtReal does not log, upload or save messages. It does not capture screenshots, run OCR, read notifications, send messages or tap controls for you. It needs no internet, broad file access or standard overlay permission.
+- Custom-drawn or protected screens and conversations exposed as one large node can be difficult to read. Split passages longer than 2,000 UTF-16 code units. The translation model also has a token limit. The app releases the translation model after two idle minutes and the speech model after one.
+
+## Build and test
+
+Use JDK 17, Android SDK Platform 35, Build Tools 35.0.0, NDK 28.2.13676358 and CMake 3.22.1. Set `ANDROID_HOME` or open the project in Android Studio. The Gradle wrapper uses version 8.11.1.
 
 ```powershell
 .\gradlew.bat testDebugUnitTest lintDebug assemblePreview
 ```
 
-产物在 `app/build/outputs/apk/preview/app-preview.apk`。正式发布应使用自己的签名，并检查目标应用商店对无障碍服务的披露、授权和用途要求。保留原签名才能直接覆盖安装同包名版本。
+The preview APK is at `app/build/outputs/apk/preview/app-preview.apk`. On Windows, [Build-Preview.ps1](./Build-Preview.ps1) runs tests, lint and the preview build, then copies the APK and UI previews into `dist`. It uses the local toolchain under `.local` when available.
 
-原签名不可用时，可用 Gradle 任务 `assembleDebug` 构建「随译调试版」并排测试。产物为 `app/build/outputs/apk/debug/app-debug.apk`，包名为 `dev.xt.real.debug`。模型、设置和无障碍授权与原版相互独立。建议先暂停旧版翻译，以免两个浮钮重叠。调试版仅供开发使用。
+The preview build uses a local Android test key with debugging disabled. Keep the same signing key for upgrades that preserve imported models. For distribution, use your own key and review the target store's accessibility disclosure and consent requirements.
 
-本机手机调试可用 `.\.local\sdk\platform-tools\adb.exe devices -l` 查看连接。需要数据线、手机解锁、USB 调试和手机端对本机的授权。只有设备状态为 `device` 且只有一部目标手机时才执行下面的命令。
+To test alongside an existing installation signed with a different key, run `.\gradlew.bat assembleDebug`. The debug build at `app/build/outputs/apk/debug/app-debug.apk` uses `dev.xt.real.debug` and has separate models, settings and accessibility permissions. Pause the other installation to avoid overlapping buttons.
+
+### Install over USB
+
+Unlock the phone, enable USB debugging and authorize the computer. With the local SDK, check that the intended phone is the only connected device listed as `device` before installing the preview build.
 
 ```powershell
+.\.local\sdk\platform-tools\adb.exe devices -l
 .\.local\sdk\platform-tools\adb.exe install -r .\dist\XtReal-0.3.0-arm64.apk
 .\.local\sdk\platform-tools\adb.exe shell am start -n dev.xt.real/.MainActivity
 ```
 
-测试覆盖三种翻译方式、主题预览和保存、试译与复制、应用搜索和多选、旧配置迁移、新消息不触发翻译、切换应用、敏感节点、长按菜单、三击、浮钮点选、选区、原浮窗粘贴、文件校验与原子替换。服务测试在 Robolectric 的 Android 9 和 Android 15 环境中用记录请求的替身验证，不执行 ARM64 推理。真实译文、延迟和目标聊天应用的节点结构仍要用手机和授权模型检查。
+Robolectric service tests run on Android 9 and 15 with a recording test double. They cover explicit gestures, app switching, selections, sensitive nodes, paste, floating buttons and separate feature settings. Other tests cover model verification and replacement, sample panels, voice and speed controls, themes and migration. Check inference quality, latency and accessibility support in target apps on a real ARM64 phone with the required models.
 
-## 模型与原生库
+## Models and native libraries
 
-- 自动识别使用 [fastText v0.9.2](https://github.com/facebookresearch/fastText/tree/v0.9.2) 和 [lid.176.ftz](https://fasttext.cc/docs/en/language-identification.html)。识别模型随 APK 原样分发，约 916 KiB，适用 [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/)，SHA-256 为 `8f3472cfe8738a7b6099e8e999c3cbfae0dcd15696aac7d7738a8039db603e83`。识别在本机完成，VoxNexus 翻译模型仍需单独导入。归属及许可见 `assets/language-model.txt`、`assets/fastText-MIT.txt`。
+- Language detection uses [fastText v0.9.2](https://github.com/facebookresearch/fastText/tree/v0.9.2) and the bundled [lid.176.ftz](https://fasttext.cc/docs/en/language-identification.html) model (about 916 KiB, [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/)). See the [attribution](./app/src/main/assets/language-model.txt) and [fastText license](./app/src/main/assets/fastText-MIT.txt).
+- The [VoxNexus model card](https://huggingface.co/voxnexusai/VoxNexus-MT-0.6B-GGUF) covers access, the VoxNexus MT Community License 1.0 and Gemma terms. Review registration and license requirements before commercial use.
+- The [voxnexus-mt.cpp v0.1.3](https://github.com/VoxNexusAI/voxnexus-mt.cpp/releases/tag/v0.1.3) ARM64 build supplies the C header, runtime and seven CPU backends. The Java worker calls `voxnexus_mt_translate_stream` through JNI with FLORES language codes and receives UTF-8 text incrementally. Native libraries are extracted so the runtime can load CPU modules from `nativeLibraryDir`.
+- The bundled `libptts_ffi.so` comes from [Gradium xn-ptts 0.9.0](https://github.com/gradium-ai/xn-ptts/tree/0fbffa0444ec0b55190dc26397d476887fa16227) under the [MIT license](./app/src/main/assets/Phonon-MIT.txt). It was built for generic ARM64 with Rust 1.97.1 and NDK 28.2.13676358, with 16 KiB page support. To rebuild, run [Build-Phonon.ps1](./Build-Phonon.ps1) before building the APK. This step downloads no models.
+- The [speech model manifest](./app/src/main/assets/phonon-models.txt) pins the Git object IDs of both JSON files and the SHA-256 digests of the model and default voice. Third-party notices are in [assets](./app/src/main/assets/) and under **Privacy and licenses** (隐私与许可).
 
-- [模型卡及许可](https://huggingface.co/voxnexusai/VoxNexus-MT-0.6B-GGUF)列出了访问条件、VoxNexus MT Community License 1.0 与 Gemma 条款。商用前请按自己的情况核对登记与许可要求。导入文件的 SHA-256 为 `8e5bb02399d158d5d4ddf0f9a705115b60d8c2af4f301de43d2bcea7e2b9cd97`。
-- [voxnexus-mt.cpp v0.1.3](https://github.com/VoxNexusAI/voxnexus-mt.cpp/releases/tag/v0.1.3) 的 Android ARM64 预编译归档 SHA-256 为 `730957ec677ef5cd924a8b6421c73b41aec3ee2fa955d5111608aff4533a3029`。项目保留其 C 头文件、运行库和 7 个动态 CPU 后端，省略命令行、通用工具及量化工具。第三方声明在 `app/src/main/assets`，也可从「隐私与许可」打开。
-- Java 服务调用 `Engine` 的单线程工作队列，JNI 通过 `voxnexus_mt_translate_stream` 传入原文及 FLORES 语言代码，增量返回标准 UTF-8。原生库通过 `nativeLibraryDir` 加载 CPU 模块，因此打包时启用了原生库解压。
+| File or archive | SHA-256 |
+| --- | --- |
+| `lid.176.ftz` | `8f3472cfe8738a7b6099e8e999c3cbfae0dcd15696aac7d7738a8039db603e83` |
+| `VoxNexus-MT-0.6B-Q4_0.gguf` | `8e5bb02399d158d5d4ddf0f9a705115b60d8c2af4f301de43d2bcea7e2b9cd97` |
+| voxnexus-mt.cpp Android ARM64 archive | `730957ec677ef5cd924a8b6421c73b41aec3ee2fa955d5111608aff4533a3029` |
